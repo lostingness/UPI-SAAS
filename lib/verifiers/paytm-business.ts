@@ -39,13 +39,32 @@ export async function checkPaytmBusiness(order: OrderLike, account: AccountLike 
   let data: Record<string, unknown> = {};
   try {
     const url = `${gatewayConfig.paytmStatusUrl}?JsonData=${encodeURIComponent(JSON.stringify({ MID: mid, ORDERID: order.order_no }))}`;
-    const res = await fetchFn(url, {
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-      },
-      signal: AbortSignal.timeout(10000),
-    });
+    const headers = {
+      Accept: "application/json",
+      "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+    };
+    let res: Response;
+    if (gatewayConfig.paytmStatusProxyUrl && fetchFn === fetch) {
+      // Route through the configured egress proxy (see gateway config).
+      // undici is imported lazily so the direct path stays dependency-free
+      // at runtime when no proxy is configured.
+      const { fetch: undiciFetch, ProxyAgent } = await import("undici");
+      const agent = new ProxyAgent(gatewayConfig.paytmStatusProxyUrl);
+      try {
+        res = (await undiciFetch(url, {
+          headers,
+          dispatcher: agent,
+          signal: AbortSignal.timeout(15000),
+        })) as unknown as Response;
+      } finally {
+        await agent.close().catch(() => undefined);
+      }
+    } else {
+      res = await fetchFn(url, {
+        headers,
+        signal: AbortSignal.timeout(10000),
+      });
+    }
     const text = await res.text();
     try {
       data = JSON.parse(text) as Record<string, unknown>;

@@ -19,6 +19,12 @@ export const gatewayConfig = {
   evidenceClockSkewSeconds: Math.max(0, num(process.env.GATEWAY_EVIDENCE_CLOCK_SKEW_SECONDS, 300)),
   providerTimezone: process.env.GATEWAY_PROVIDER_TIMEZONE ?? "Asia/Kolkata",
   paytmStatusUrl: process.env.PAYTM_STATUS_URL ?? "https://securegw.paytm.in/merchant-status/getTxnStatus",
+  // Optional residential/egress proxy for the unofficial Paytm Business
+  // status lookup only (http://user:pass@host:port). Paytm's bot wall
+  // 403s datacenter IPs (Vercel included); routing this one call through
+  // a non-datacenter egress is what makes MID-only verification work
+  // from serverless. Contains credentials — never log it.
+  paytmStatusProxyUrl: process.env.PAYTM_STATUS_PROXY_URL ?? null,
   enablePaytmBusiness: process.env.GATEWAY_ENABLE_PAYTM_BUSINESS !== "false",
   paytmPgSandboxUrl: process.env.PAYTM_PG_SANDBOX_URL ?? "https://securestage.paytmpayments.com",
   paytmPgProductionUrl: process.env.PAYTM_PG_PRODUCTION_URL ?? "https://secure.paytmpayments.com",
