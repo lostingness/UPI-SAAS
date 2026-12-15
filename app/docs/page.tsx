@@ -108,7 +108,7 @@ export default async function DocsPage() {
 
           <Section id="payment-accounts" title="Payment accounts">
             <p><code className="kbd">GET /api/v1/accounts</code> — your live UPI accounts with <code className="kbd">used_today</code> / <code className="kbd">remaining_today</code> against each daily limit. Sandbox credentials return <code className="kbd">{`{environment: "sandbox", rotation_mode: null, data: []}`}</code>.</p>
-            <p>Account types: <strong className="text-[var(--text)]">Manual UPI</strong> (personal UPI ID, UTR review), <strong className="text-[var(--text)]">Paytm for Business</strong> (signed order status, MID and merchant key required), <strong className="text-[var(--text)]">PhonePe PG v2</strong> and <strong className="text-[var(--text)]">Paytm PG</strong> (hosted checkout). Manage them in <Link href="/accounts" className="font-medium text-brand-600 dark:text-brand-400">Payment accounts</Link>.</p>
+            <p>Account types: <strong className="text-[var(--text)]">Manual UPI</strong> (personal UPI ID, UTR review), <strong className="text-[var(--text)]">Paytm for Business</strong> (Business QR UPI ID and MID only, unofficial status lookup), <strong className="text-[var(--text)]">PhonePe PG v2</strong> and <strong className="text-[var(--text)]">Paytm PG</strong> (hosted checkout with MID and merchant key). Manage them in <Link href="/accounts" className="font-medium text-brand-600 dark:text-brand-400">Payment accounts</Link>.</p>
           </Section>
 
           <Section id="rotation-limits" title="Rotation & daily limits">

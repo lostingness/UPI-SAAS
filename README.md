@@ -57,8 +57,10 @@ A production build compiles the site and then applies outstanding SQL migrations
 | --- | --- |
 | Paytm PG | MID, merchant key, website name and production environment. Configure `/api/webhooks/inbound/paytm` on the public HTTPS origin. Signed status is required. |
 | PhonePe PG v2 | Production client ID, client version and secret. Configure matching callback username and password for `/api/webhooks/inbound/phonepe`. |
-| Paytm for Business | Merchant UPI ID, payee name, MID and merchant key. Requires signed status support and order mapping for the merchant. Verify eligibility with the provider. |
+| Paytm for Business | Account label, business name, UPI ID from the Business QR and matching MID. No merchant key or inbound callback setup required. The server checks the merchant and order via Paytm's unofficial QR status lookup. |
 | Manual UPI | Merchant UPI ID and payee name. QR and UTR review only. A manual-only account cannot produce a provider-confirmed paid order. |
+
+The Business QR lookup uses HTTPS and has no signed response guarantee. It may be unavailable or omit information for some accounts. The server requires matching MID, order ID, exact payable amount, INR, a transaction reference and a valid transaction time. Missing evidence leaves the order unconfirmed. For signed Paytm status checks, use Paytm PG. Previously configured accounts with a key stay on signed verification and never fall back to this lookup.
 
 The sandbox API exercises pending, timeout, rejection, failure and expiry paths. It cannot issue a paid confirmation. A return URL, uploaded receipt, UTR, administrator request or inbound notification alone cannot settle an order. Authenticated callbacks cause an independent provider query. A separate subscription invoice can be reconciled by an administrator after independent bank evidence checks.
 

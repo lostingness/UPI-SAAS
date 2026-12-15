@@ -5,20 +5,21 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { QrCode, ShieldCheck, Zap } from "lucide-react";
 import { FieldError, FormMessage, useApiForm } from "@/components/forms";
 import { postApi } from "@/components/api";
 
 const PROVIDERS = [
-  { id: "manual", label: "Manual UPI", hint: "QR and UTR collection only. A manual account cannot confirm payments automatically." },
-  { id: "paytm_business", label: "Paytm for Business", hint: "Check QR payments using the signed Paytm status API." },
-  { id: "paytm_pg", label: "Paytm PG", hint: "Official hosted checkout (UPI, card, netbanking) via Paytm Payment Gateway." },
-  { id: "phonepe_pg", label: "PhonePe PG", hint: "Official hosted checkout (UPI, card, netbanking) via PhonePe PG v2." },
+  { id: "paytm_business", label: "Paytm for Business", icon: Zap, hint: "Business QR with UPI ID and MID only." },
+  { id: "phonepe_pg", label: "PhonePe PG", icon: ShieldCheck, hint: "PhonePe hosted checkout with client credentials." },
+  { id: "paytm_pg", label: "Paytm PG", icon: ShieldCheck, hint: "Hosted checkout with MID and merchant key." },
+  { id: "manual", label: "Manual UPI", icon: QrCode, hint: "QR and UTR review without automatic confirmation." },
 ] as const;
 
-export function CreateAccountForm() {
+export function CreateAccountForm({ businessEnabled = true }: { businessEnabled?: boolean }) {
   const router = useRouter();
   const form = useApiForm<{ id: number }>();
-  const [provider, setProvider] = useState<string>("paytm_pg");
+  const [provider, setProvider] = useState<string>(businessEnabled ? "paytm_business" : "paytm_pg");
   const [v, setV] = useState({
     label: "", upi_id: "", payee_name: "", daily_limit: "",
     mid: "", merchant_key: "", website_name: "", webhook_username: "", webhook_password: "", client_id: "", client_secret: "", client_version: "",
@@ -35,12 +36,12 @@ export function CreateAccountForm() {
       onSubmit={async (e) => {
         e.preventDefault();
         const body: Record<string, unknown> = {
-          provider, label: v.label,
-          upi_id: needsUpi ? v.upi_id : null,
-          payee_name: v.payee_name || null,
+          provider, label: v.label.trim(),
+          upi_id: needsUpi ? v.upi_id.trim() : null,
+          payee_name: needsUpi ? v.payee_name.trim() || null : null,
           daily_limit: v.daily_limit ? Number(v.daily_limit) : null,
         };
-        if (provider === "paytm_business") { body.mid = v.mid; if (v.merchant_key) body.merchant_key = v.merchant_key; }
+        if (provider === "paytm_business") body.mid = v.mid.trim();
         if (provider === "paytm_pg") {
           body.mid = v.mid; body.merchant_key = v.merchant_key;
           body.website_name = v.website_name || undefined; body.environment = v.environment;
@@ -60,20 +61,29 @@ export function CreateAccountForm() {
       <div>
         <label className="label">Provider</label>
         <div className="grid gap-2 sm:grid-cols-2">
-          {PROVIDERS.map((p) => (
+          {PROVIDERS.filter((p) => businessEnabled || p.id !== "paytm_business").map((p) => (
             <button
               key={p.id} type="button"
-              onClick={() => setProvider(p.id)}
+              aria-pressed={provider === p.id}
+              disabled={form.pending}
+              onClick={() => {
+                if (p.id === provider) return;
+                form.reset();
+                setV((s) => ({ ...s, merchant_key: "", client_secret: "", webhook_password: "" }));
+                setProvider(p.id);
+              }}
               className={`rounded-xl p-4 text-left ring-1 transition-colors duration-150 ${provider === p.id ? "bg-brand-600/15 ring-brand-500" : "bg-[var(--surface-2)] ring-[var(--border)] hover:ring-[var(--border)]"}`}
             >
-              <div className="text-sm font-medium text-[var(--text)]">{p.label}</div>
+              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
+                <p.icon size={17} aria-hidden="true" className={provider === p.id ? "text-brand-500" : "text-[var(--muted)]"} />{p.label}
+              </div>
               <div className="mt-1 text-xs leading-relaxed text-[var(--muted)]">{p.hint}</div>
             </button>
           ))}
         </div>
       </div>
       <div>
-        <label htmlFor="a-label" className="label">Label</label>
+        <label htmlFor="a-label" className="label">Account label</label>
         <input id="a-label" required maxLength={255} placeholder="e.g. Main UPI, Store Paytm" className="input" value={v.label} onChange={set("label")} />
         <p className="help">Shown on the dashboard and order pages.</p>
         <FieldError errors={form.errors} name="label" />
@@ -82,29 +92,24 @@ export function CreateAccountForm() {
         <>
           <div>
             <label htmlFor="a-upi" className="label">UPI ID</label>
-            <input id="a-upi" required placeholder="e.g. yourname@okhdfcbank" className="input font-mono" value={v.upi_id} onChange={set("upi_id")} />
+            <input id="a-upi" required autoCapitalize="none" spellCheck={false} placeholder={provider === "paytm_business" ? "UPI ID from your Paytm Business QR" : "Your UPI ID"} className="input font-mono" value={v.upi_id} onChange={set("upi_id")} />
             <FieldError errors={form.errors} name="upi_id" />
           </div>
           <div>
-            <label htmlFor="a-payee" className="label">Payee name</label>
-            <input id="a-payee" maxLength={255} placeholder="Shown to the customer on the checkout page" className="input" value={v.payee_name} onChange={set("payee_name")} />
+            <label htmlFor="a-payee" className="label">Business / payee name</label>
+            <input id="a-payee" required={provider === "paytm_business"} maxLength={255} placeholder="Name shown to your customers" className="input" value={v.payee_name} onChange={set("payee_name")} />
             <FieldError errors={form.errors} name="payee_name" />
           </div>
         </>
       )}
       {(provider === "paytm_business" || provider === "paytm_pg") && (
         <div>
-          <label htmlFor="a-mid" className="label">Merchant ID (MID)</label>
-          <input id="a-mid" required maxLength={40} placeholder="Paytm MID" className="input font-mono" value={v.mid} onChange={set("mid")} />
+          <label htmlFor="a-mid" className="label">Paytm Merchant ID (MID)</label>
+          <input id="a-mid" required autoCapitalize="none" spellCheck={false} maxLength={40} placeholder="Paytm MID" className="input font-mono" value={v.mid} onChange={set("mid")} />
           <FieldError errors={form.errors} name="mid" />
-        </div>
-      )}
-      {provider === "paytm_business" && (
-        <div>
-          <label htmlFor="a-mkey-business" className="label">Merchant key</label>
-          <input id="a-mkey-business" required type="password" maxLength={100} autoComplete="off" placeholder="Paytm merchant key" className="input font-mono" value={v.merchant_key} onChange={set("merchant_key")} />
-          <p className="help">The encrypted key authenticates the Paytm status response.</p>
-          <FieldError errors={form.errors} name="merchant_key" />
+          {provider === "paytm_business" && (
+            <p className="help">Use the MID linked to this Business QR. The gateway checks orders through an unofficial Paytm status lookup. Orders stay unconfirmed if the lookup fails or the details differ.</p>
+          )}
         </div>
       )}
       {provider === "paytm_pg" && (

@@ -69,7 +69,7 @@ export const createAccountSchema = z.object({
   payee_name: z.string().max(255).optional().nullable(),
   daily_limit: z.number().min(1).max(10000000).optional().nullable(),
   mid: z.string().regex(/^[A-Za-z0-9]+$/).max(40).optional().nullable(),
-  merchant_key: z.string().min(16).max(100).optional().nullable(),
+  merchant_key: z.string().min(16).max(100).or(z.literal("")).optional().nullable(),
   website_name: z.string().regex(/^[A-Za-z0-9_]+$/).max(40).optional().nullable(),
   webhook_username: z.string().min(1).max(150).optional(),
   webhook_password: z.string().min(8).max(200).optional(),

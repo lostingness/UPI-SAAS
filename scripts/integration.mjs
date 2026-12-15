@@ -110,6 +110,16 @@ try {
     payee_name: "Integration",
   };
   await send("/api/accounts", acct, a, 201);
+  const business = { ...acct, provider: "paytm_business", label: "Business QR", mid: "TESTMID" };
+  await send("/api/accounts", { ...business, mid: null }, a, 422);
+  await send("/api/accounts", { ...business, upi_id: null }, a, 422);
+  await send("/api/accounts", { ...business, provider: "paytm_pg", environment: "production" }, a, 422);
+  const { data: added } = await send("/api/accounts", business, a, 201);
+  assert.equal(added.provider, "paytm_business");
+  assert.equal(added.credentials, undefined);
+  assert.equal(added.mid, undefined);
+  const stored = (await db.query("SELECT credentials FROM payment_accounts WHERE id = $1", [added.id])).rows[0];
+  assert(stored.credentials.startsWith("v1:") && !stored.credentials.includes(business.mid));
   const { data: account } = await send("/api/accounts", acct, m, 201);
   await send(
     "/api/accounts/" + account.id,

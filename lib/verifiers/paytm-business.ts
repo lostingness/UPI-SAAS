@@ -12,9 +12,64 @@ export async function checkPaytmBusiness(order: OrderLike, account: AccountLike 
   }
   const mid = account.credentials.mid;
   if (!mid) return VerificationResult.pending({ error: "Paytm MID not configured", code: "missing_mid" });
-  // Preferred path (2026-12-14): when the merchant key is configured, use
-  if (!account.credentials.merchant_key) return VerificationResult.pending({code:"missing_key",error:"Signed status required"});
-  return checkPaytmBusinessSigned(order,account,fetchFn);
+  // Existing accounts with a key retain signed verification, even on failure.
+  if (account.credentials.merchant_key) return checkPaytmBusinessSigned(order, account, fetchFn);
+  return checkBusinessQr(order, account, fetchFn);
+}
+
+// Paytm for Business QR uses the UPI "tr" set by the server in orders/intent.
+// The lookup is unofficial. Never take the URL or the result from a payer,
+// callback, or merchant request. Only persist the matching evidence fields.
+async function checkBusinessQr(order: OrderLike, account: AccountLike, fetchFn: FetchFn): Promise<VR> {
+  const mid = account.credentials.mid;
+  if (account.environment !== "live" || !order.payment_account_id ||
+      Number(account.id) !== Number(order.payment_account_id)) {
+    return VerificationResult.pending({ code: "account_mismatch" });
+  }
+  const url = new URL("https://securegw.paytm.in/merchant-status/getTxnStatus");
+  url.searchParams.set("JsonData", JSON.stringify({ MID: mid, ORDERID: order.order_no }));
+  let data: Record<string, unknown>;
+  try {
+    const res = await fetchFn(url.href, {
+      method: "GET", redirect: "error", cache: "no-store",
+      headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000),
+    });
+    if (res.status !== 200 || res.redirected) return VerificationResult.pending({ code: "status_unavailable" });
+    const payload: unknown = await res.json();
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return VerificationResult.pending({ code: "invalid_status" });
+    }
+    data = payload as Record<string, unknown>;
+  } catch {
+    return VerificationResult.pending({ code: "status_unavailable" });
+  }
+
+  if (data.STATUS !== "TXN_SUCCESS") return VerificationResult.pending({ code: "not_confirmed" });
+  if (data.MID !== mid) return VerificationResult.pending({ code: "mid_mismatch" });
+  if (data.ORDERID !== order.order_no) return VerificationResult.pending({ code: "order_id_mismatch" });
+  if (data.CURRENCY !== "INR") return VerificationResult.pending({ code: "currency_mismatch" });
+  const amount = data.TXNAMOUNT;
+  if ((typeof amount !== "string" && typeof amount !== "number") ||
+      !/^\d+(?:\.\d{1,2})?$/.test(String(amount)) || !amountMatches(amount, expectedAmount(order))) {
+    return VerificationResult.pending({ code: "amount_mismatch" });
+  }
+  const reference = (value: unknown) => typeof value === "string" &&
+    /^[a-zA-Z0-9_.-]{1,100}$/.test(value.trim()) && !/^(?:null|undefined|na|0+|-)$/i.test(value.trim())
+      ? value.trim() : null;
+  const bankRef = reference(data.BANKTXNID);
+  const txnRef = reference(data.TXNID);
+  if (!bankRef && !txnRef) return VerificationResult.pending({ code: "missing_reference" });
+  const timestamp = data.TXNDATE ?? data.TXNDATETIME;
+  const occurredAt = typeof timestamp === "string" || typeof timestamp === "number"
+    ? extractRawTimestamp("paytm_business", { TXNDATE: timestamp }) : null;
+  if (!occurredAt || !Number.isFinite(occurredAt.getTime())) {
+    return VerificationResult.pending({ code: "invalid_timestamp" });
+  }
+  // The common settlement gate checks the time window and duplicate references.
+  return VerificationResult.fromPaytmBusiness(order, amount, bankRef, txnRef, {
+    STATUS: data.STATUS, ORDERID: order.order_no, TXNAMOUNT: amount, CURRENCY: "INR",
+    BANKTXNID: bankRef, TXNID: txnRef, TXNDATE: timestamp, _source: "business_qr_lookup",
+  }, "INR", occurredAt, account.id, account.environment);
 }
 async function checkPaytmBusinessSigned(order: OrderLike, account: AccountLike, fetchFn: FetchFn): Promise<VR> {
   const mid = account.credentials.mid;
