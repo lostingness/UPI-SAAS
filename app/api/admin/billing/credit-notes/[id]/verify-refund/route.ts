@@ -1,4 +1,3 @@
-import { transaction } from "@/lib/db";
 import { z } from "zod";
 import { requireAdminConfirmed } from "@/lib/auth";
 import { auditLog } from "@/lib/audit";
@@ -22,34 +21,16 @@ const schema = z.object({
 // the external refund behind a credit note was checked against its
 // evidence (bank record date/source/locator). Verification only; the
 // refund itself happens outside the gateway.
-export async function POST(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const admin = await requireAdminConfirmed();
     const { id } = await params;
     const creditNoteId = parseIdParam(id);
     const evidence = parseBody(schema, await readJson(req));
-    return await transaction(async (sql) => {
-      const result = await verifyCreditNoteRefund(
-        sql,
-        admin.id,
-        creditNoteId,
-        evidence,
-      );
-      await auditLog(
-        sql,
-        admin.id,
-        "saas_credit_note_refund_verified",
-        "credit_note",
-        creditNoteId,
-        { refund_status: evidence.refund_status },
-        getClientIp(req),
-      );
-      return ok({ verified: true, credit_note: result ?? null });
-    });
-  } catch (e) {
-    return handleError(e);
-  }
+    const sql = getSql();
+    const result = await verifyCreditNoteRefund(sql, admin.id, creditNoteId, evidence);
+    await auditLog(sql, admin.id, "saas_credit_note_refund_verified", "credit_note", creditNoteId,
+      { refund_status: evidence.refund_status }, getClientIp(req));
+    return ok({ verified: true, credit_note: result ?? null });
+  } catch (e) { return handleError(e); }
 }

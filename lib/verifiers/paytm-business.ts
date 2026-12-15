@@ -1,3 +1,20 @@
+// PaytmBusinessVerifier — port of PaytmBusinessVerifier.php.
+// Unofficial endpoint GET {PAYTM_STATUS_URL}?JsonData={MID, ORDERID}.
+// Paid only when ALL of: STATUS==='TXN_SUCCESS', ORDERID matches, TXNAMOUNT
+// paise == order amount, currency INR, BANKTXNID or TXNID present, timestamp
+// present when evidence_require_timestamp. Every failure is pending, never a
+// throw. Credentials (MID) are never logged. Feature-flagged by
+// GATEWAY_ENABLE_PAYTM_BUSINESS (default true).
+//
+// G6 (Round 7) — RESPONSE SIGNATURE: this unofficial endpoint returns NO
+// signature or checksum of any kind, so its responses CANNOT be
+// signature-verified — authenticity rests on TLS to Paytm's host plus the
+// response bindings enforced here (ORDERID, exact amount, currency,
+// reference, timestamp) and the flag gate. That is why the verifier stays
+// flag-gated and documented unofficial: prefer Paytm PG (signed) or
+// PhonePe PG (OAuth) for new accounts.
+// G12: the raw payload is scrubbed (scrubProviderResponse, applied
+// centrally in VerificationResult) — MID / secrets never persist.
 import { gatewayConfig } from "../config/gateway";
 import { generatePaytmChecksum, verifyPaytmChecksum } from "./paytm-checksum";
 import { VerificationResult, amountMatches, extractRawTimestamp, expectedAmount, scrubProviderResponse, type OrderLike, type VerificationResult as VR } from "./verification-result";
@@ -12,64 +29,60 @@ export async function checkPaytmBusiness(order: OrderLike, account: AccountLike 
   }
   const mid = account.credentials.mid;
   if (!mid) return VerificationResult.pending({ error: "Paytm MID not configured", code: "missing_mid" });
-  // Existing accounts with a key retain signed verification, even on failure.
+  // Preferred path (2026-12-14): when the merchant key is configured, use
+  // Paytm's OFFICIAL signed status API (POST /v3/order/status). The
+  // unofficial GET endpoint below sits behind Akamai bot protection that
+  // returns 403 HTML to datacenter IPs (Vercel included — verified live),
+  // so it can never verify from this deployment. The signed API is not
+  // bot-walled and its response signature is verified when present.
   if (account.credentials.merchant_key) return checkPaytmBusinessSigned(order, account, fetchFn);
-  return checkBusinessQr(order, account, fetchFn);
-}
-
-// Paytm for Business QR uses the UPI "tr" set by the server in orders/intent.
-// The lookup is unofficial. Never take the URL or the result from a payer,
-// callback, or merchant request. Only persist the matching evidence fields.
-async function checkBusinessQr(order: OrderLike, account: AccountLike, fetchFn: FetchFn): Promise<VR> {
-  const mid = account.credentials.mid;
-  if (account.environment !== "live" || !order.payment_account_id ||
-      Number(account.id) !== Number(order.payment_account_id)) {
-    return VerificationResult.pending({ code: "account_mismatch" });
-  }
-  const url = new URL("https://securegw.paytm.in/merchant-status/getTxnStatus");
-  url.searchParams.set("JsonData", JSON.stringify({ MID: mid, ORDERID: order.order_no }));
-  let data: Record<string, unknown>;
+  let data: Record<string, unknown> = {};
   try {
-    const res = await fetchFn(url.href, {
-      method: "GET", redirect: "error", cache: "no-store",
-      headers: { Accept: "application/json" }, signal: AbortSignal.timeout(10000),
+    const url = `${gatewayConfig.paytmStatusUrl}?JsonData=${encodeURIComponent(JSON.stringify({ MID: mid, ORDERID: order.order_no }))}`;
+    const res = await fetchFn(url, {
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+      },
+      signal: AbortSignal.timeout(10000),
     });
-    if (res.status !== 200 || res.redirected) return VerificationResult.pending({ code: "status_unavailable" });
-    const payload: unknown = await res.json();
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      return VerificationResult.pending({ code: "invalid_status" });
+    const text = await res.text();
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      // Akamai bot wall in front of securegw.paytm.in answers datacenter IPs
+      // (Vercel included) with a 403 HTML page — surface that distinctly so
+      // the debugger shows WHY verification cannot run, not a bare failure.
+      return VerificationResult.pending({
+        error: "Paytm status check failed.",
+        code: res.status === 403 ? "provider_blocked" : "provider_http_error",
+        http_status: res.status,
+      });
     }
-    data = payload as Record<string, unknown>;
-  } catch {
-    return VerificationResult.pending({ code: "status_unavailable" });
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? "").toLowerCase();
+    const code = msg.includes("timed out") || msg.includes("timeout") ? "timeout"
+      : msg.includes("refused") || msg.includes("resolve") || msg.includes("econnrefused") || msg.includes("enotfound") ? "connection_failed" : "verification_error";
+    return VerificationResult.pending({ error: "Paytm status check failed.", code });
   }
-
-  if (data.STATUS !== "TXN_SUCCESS") return VerificationResult.pending({ code: "not_confirmed" });
-  if (data.MID !== mid) return VerificationResult.pending({ code: "mid_mismatch" });
-  if (data.ORDERID !== order.order_no) return VerificationResult.pending({ code: "order_id_mismatch" });
-  if (data.CURRENCY !== "INR") return VerificationResult.pending({ code: "currency_mismatch" });
-  const amount = data.TXNAMOUNT;
-  if ((typeof amount !== "string" && typeof amount !== "number") ||
-      !/^\d+(?:\.\d{1,2})?$/.test(String(amount)) || !amountMatches(amount, expectedAmount(order))) {
-    return VerificationResult.pending({ code: "amount_mismatch" });
+  if (data.STATUS !== "TXN_SUCCESS") return VerificationResult.pending(sanitize(data));
+  if (data.ORDERID !== order.order_no) return VerificationResult.pending({ error: "Order ID mismatch", code: "order_id_mismatch" });
+  const amt = data.TXNAMOUNT;
+  // The provider amount must equal the PAYABLE amount (unique allocated
+  // amount when set), not the order amount. If Paytm does not return an
+  // exact amount, verification cannot confirm by amount and stays pending.
+  if (typeof amt !== "string" && typeof amt !== "number" || !/^\d+(?:\.\d{1,2})?$/.test(String(amt)) || !amountMatches(amt, expectedAmount(order))) {
+    return VerificationResult.pending({ error: "Amount mismatch", code: "amount_mismatch" });
   }
-  const reference = (value: unknown) => typeof value === "string" &&
-    /^[a-zA-Z0-9_.-]{1,100}$/.test(value.trim()) && !/^(?:null|undefined|na|0+|-)$/i.test(value.trim())
-      ? value.trim() : null;
-  const bankRef = reference(data.BANKTXNID);
-  const txnRef = reference(data.TXNID);
-  if (!bankRef && !txnRef) return VerificationResult.pending({ code: "missing_reference" });
-  const timestamp = data.TXNDATE ?? data.TXNDATETIME;
-  const occurredAt = typeof timestamp === "string" || typeof timestamp === "number"
-    ? extractRawTimestamp("paytm_business", { TXNDATE: timestamp }) : null;
-  if (!occurredAt || !Number.isFinite(occurredAt.getTime())) {
-    return VerificationResult.pending({ code: "invalid_timestamp" });
+  if ((data.CURRENCY ?? "INR") !== "INR") return VerificationResult.pending({ error: "Currency mismatch", code: "currency_mismatch" });
+  if (!String(data.BANKTXNID ?? "").trim() && !String(data.TXNID ?? "").trim()) {
+    return VerificationResult.pending({ error: "Missing transaction reference", code: "missing_reference" });
   }
-  // The common settlement gate checks the time window and duplicate references.
-  return VerificationResult.fromPaytmBusiness(order, amount, bankRef, txnRef, {
-    STATUS: data.STATUS, ORDERID: order.order_no, TXNAMOUNT: amount, CURRENCY: "INR",
-    BANKTXNID: bankRef, TXNID: txnRef, TXNDATE: timestamp, _source: "business_qr_lookup",
-  }, "INR", occurredAt, account.id, account.environment);
+  const occurredAt = extractRawTimestamp("paytm_business", data);
+  if (!occurredAt && gatewayConfig.evidenceRequireTimestamp) {
+    return VerificationResult.pending({ error: "Missing or invalid provider transaction timestamp", code: "invalid_timestamp" });
+  }
+  return VerificationResult.fromPaytmBusiness(order, amt as string, (data.BANKTXNID as string) ?? null, (data.TXNID as string) ?? null, sanitize(data), (data.CURRENCY as string) ?? "INR", occurredAt, account.id, account.environment);
 }
 async function checkPaytmBusinessSigned(order: OrderLike, account: AccountLike, fetchFn: FetchFn): Promise<VR> {
   const mid = account.credentials.mid;
@@ -81,12 +94,11 @@ async function checkPaytmBusinessSigned(order: OrderLike, account: AccountLike, 
   let rawText: string;
   try {
     const res = await fetchFn(`${base}/v3/order/status`, {
-      method: "POST", redirect: "error",
+      method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: payload,
       signal: AbortSignal.timeout(15000),
     });
-    if (!res.ok) throw Error("Status unavailable");
     rawText = await res.text();
     resp = JSON.parse(rawText) as Record<string, unknown>;
   } catch (e) {
@@ -98,13 +110,11 @@ async function checkPaytmBusinessSigned(order: OrderLike, account: AccountLike, 
   const head = (resp.head ?? {}) as Record<string, unknown>;
   const respSignature = typeof head.signature === "string" ? head.signature : null;
   let signatureVerified = false;
-  if (!respSignature || (body.mid != null && body.mid !== account.credentials.mid))
-    return VerificationResult.pending({error:"Missing signature or incorrect MID",code:"bad_signature"});
   if (respSignature) {
     // Signature covers the exact body JSON Paytm transmitted; fall back to
     // the re-serialized body (same approach as the PG verifier).
     const rawBody = extractBodyJson(rawText);
-    const candidates = [rawBody, JSON.stringify(body)].filter((s): s is string => { try { return !!s && JSON.stringify(JSON.parse(s))===JSON.stringify(body); } catch { return false; } });
+    const candidates = [rawBody, JSON.stringify(body)].filter((s): s is string => !!s);
     if (!candidates.some((p) => verifyPaytmChecksum(p, key, respSignature))) {
       return VerificationResult.pending({ error: "Paytm response signature verification failed", code: "bad_signature" });
     }

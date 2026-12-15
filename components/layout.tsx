@@ -93,8 +93,6 @@ export function SiteFooter() {
               <li><Link href="/dashboard" className={linkCls}>Dashboard</Link></li>
               <li><Link href="/orders/new" className={linkCls}>New payment link</Link></li>
               <li><Link href="/sandbox" className={linkCls}>Sandbox</Link></li>
-              <li><Link href="/privacy-policy" className={linkCls}>Privacy</Link></li>
-              <li><Link href="/terms-and-conditions" className={linkCls}>Terms</Link></li>
               <li><Link href="/contact" className={linkCls}>Contact</Link></li>
             </ul>
           </nav>

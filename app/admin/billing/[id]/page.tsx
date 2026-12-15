@@ -55,7 +55,7 @@ async function DetailBody({ id }: { id: string }) {
               {invoice.plan_name ? ` · ${invoice.plan_name}` : ""} · {statusLabel(invoice.billing_interval)}
             </p>
           </div>
-          <a href={`/api/billing/${invoice.id}/pdf`} className="mr-3 text-sm underline">Download PDF</a><StatusPill status={invoice.status} label={statusLabel(invoice.status)} />
+          <StatusPill status={invoice.status} label={statusLabel(invoice.status)} />
         </div>
         <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div><dt className="text-[var(--faint)]">Subtotal</dt><dd className="mt-1 font-medium tabular-nums">{minorInr(invoice.subtotal_minor)}</dd></div>
@@ -93,7 +93,7 @@ async function DetailBody({ id }: { id: string }) {
                     <span className="text-[var(--muted)]"> · reported {fmtDateTime(p.reported_paid_at)}</span>
                     {p.gateway_order_id ? <span className="text-[var(--muted)]"> · gateway order #{p.gateway_order_id}</span> : null}
                   </div>
-                  {p.has_receipt&&<a href={`/api/billing/payments/${p.id}/receipt`} className="mr-3 text-sm underline">Receipt</a>}<StatusPill status={p.status} label={statusLabel(p.status)} />
+                  <StatusPill status={p.status} label={statusLabel(p.status)} />
                 </div>
                 {p.rejection_reason && <p className="px-4 pb-3 text-sm text-[var(--muted)]">Rejection reason: {p.rejection_reason}</p>}
                 {p.verified_paid_at && (

@@ -24,7 +24,6 @@ async function MerchantsBody({ page }: { page: number }) {
   const { merchants } = await listAdminMerchants(page);
   return (
         <>
-          <Link className="btn btn-primary mb-4" href="/admin/merchants/create">Add merchant</Link>
           {merchants.length === 0 ? (
             <div className="card"><EmptyState title="No merchants yet" hint="Merchant accounts created via registration or by an admin will appear here." /></div>
           ) : (
@@ -54,8 +53,6 @@ async function MerchantsBody({ page }: { page: number }) {
                       <td className="td whitespace-nowrap text-[var(--muted)]">{fmtDate(String(m.created_at))}</td>
                       <td className="td">{m.is_active ? <span className="text-emerald-700 dark:text-emerald-300">Active</span> : <span className="text-[var(--muted)]">Disabled</span>}</td>
                       <td className="td text-right">
-                        <Link href={`/admin/merchants/${m.id}/dashboard`} className="mr-3 underline">Preview</Link>
-                        <Link href={`/admin/subscriptions/${m.id}`} className="mr-3 underline">Manage</Link>
                         <MerchantToggleButton id={Number(m.id)} isActive={Boolean(m.is_active)} email={String(m.email)} />
                       </td>
                     </tr>

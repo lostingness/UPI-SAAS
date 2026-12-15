@@ -1,5 +1,5 @@
 // Sandbox checkout — port of sandbox-pay.blade.php. Clearly labelled
-// TEST ONLY: simulate one of the five non-payment outcomes; no provider is contacted,
+// TEST ONLY: simulate one of the six outcomes; no provider is contacted,
 // no real money moves.
 "use client";
 
@@ -9,6 +9,7 @@ import { FormMessage, useApiForm } from "@/components/forms";
 import { StatusPill, fmtDateTime, inr } from "@/components/ui";
 
 const OUTCOMES: { outcome: string; label: string; cls: string; hint: string }[] = [
+  { outcome: "success", label: "Simulate success", cls: "btn-success", hint: "Order becomes paid, webhook order.paid fires." },
   { outcome: "failed", label: "Simulate failure", cls: "btn-danger", hint: "Order becomes failed." },
   { outcome: "pending", label: "Keep pending", cls: "btn-secondary", hint: "Nothing changes — stays pending." },
   { outcome: "expired", label: "Simulate expiry", cls: "btn-secondary", hint: "Order becomes expired." },

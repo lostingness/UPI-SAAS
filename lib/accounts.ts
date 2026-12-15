@@ -14,8 +14,7 @@ export function validateAccountInput(input: Record<string, unknown>): void {
   if ((provider === "paytm_business" || provider === "paytm_pg") && !input.mid) {
     throw new ApiError(422, "mid is required for this provider.");
   }
-  if (provider === "paytm_pg" && !input.merchant_key) throw new ApiError(422, "Merchant key is required for Paytm PG.");
-  if (provider === "paytm_business" && !String(input.payee_name ?? "").trim()) throw new ApiError(422, "Enter the business or payee name.");
+  if (provider === "paytm_pg" && !input.merchant_key) throw new ApiError(422, "merchant_key is required for Paytm PG.");
   if (provider === "phonepe_pg" && (!input.client_id || !input.client_secret || !input.client_version)) {
     throw new ApiError(422, "client_id, client_secret and client_version are required for PhonePe PG.");
   }
@@ -30,9 +29,9 @@ export function validateAccountInput(input: Record<string, unknown>): void {
 export function credentialsJson(input: Record<string, unknown>): string | null {
   const provider = input.provider as string;
   let creds: Record<string, unknown> | null = null;
-  if (provider === "paytm_business") creds = { mid: input.mid };
+  if (provider === "paytm_business") creds = { mid: input.mid, ...(input.merchant_key ? { merchant_key: input.merchant_key } : {}) };
   else if (provider === "paytm_pg") creds = { mid: input.mid, merchant_key: input.merchant_key, website_name: input.website_name ?? "DEFAULT", environment: input.environment };
-  else if (provider === "phonepe_pg") creds = { client_id: input.client_id, client_secret: input.client_secret, client_version: input.client_version, webhook_username:input.webhook_username, webhook_password:input.webhook_password, environment: input.environment };
+  else if (provider === "phonepe_pg") creds = { client_id: input.client_id, client_secret: input.client_secret, client_version: input.client_version, environment: input.environment };
   if (!creds) return null;
   return encryptText(JSON.stringify(creds));
 }

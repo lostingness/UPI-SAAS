@@ -1,4 +1,13 @@
-// Billing, approval and merchant subscriptions. See migrations 019 and 020.
+// SaaS billing domain (port of the mynkdev-21/UPI-Gateway-saas delta:
+// plans/prices/entitlements, subscriptions, manual + gateway invoice
+// billing, merchant approval/trial, contact messages). Schema:
+// db/migrations/019_create_saas.sql (additive; NOT auto-applied).
+//
+// Degradation contract (SAAS_CONTRACT.md): until migration 019 is applied
+// to the shared DB, mutations throw ApiError 503 with a named reason and
+// entitlement reads FAIL OPEN to legacy_grandfathered so existing
+// merchants keep working exactly as before. No lazy DDL for SaaS tables.
+//
 // Money is always integer minor units (paise). Ids/money may arrive as
 // strings from Neon BIGINT columns — serializers normalize to number.
 //
@@ -8,6 +17,9 @@
 // or a provider-verified gateway order (settleSubscriptionCheckout,
 // wired best-effort into lib/orders/mark-paid.ts) activates a plan.
 //
+// Atomicity follows lib/db.ts: no multi-statement FOR UPDATE transactions
+// on the Neon HTTP driver — conditional UPDATEs with status/version
+// guards in the WHERE clause + affected-row checks instead.
 import { first, rows, type Row, type Sql } from "./db";
 import { ApiError, isUniqueViolation } from "./errors";
 import { gatewayConfig } from "./config/gateway";
@@ -50,7 +62,6 @@ export interface InvoiceRow {
   plan_name?: string; merchant_name?: string; merchant_email?: string;
 }
 export interface BillingPaymentRow {
-  has_receipt?:boolean;
   id: number; invoice_id: number; merchant_user_id: number; status: string;
   reference: string; reference_normalized: string;
   reported_paid_at: string; verified_paid_at: string | null;
@@ -283,7 +294,7 @@ function serializeInvoice(r: Row): InvoiceRow {
   };
 }
 function serializePayment(r: Row): BillingPaymentRow {
-  return {has_receipt:!!r.receipt_path,
+  return {
     id: num(r.id), invoice_id: num(r.invoice_id), merchant_user_id: num(r.merchant_user_id),
     status: String(r.status), reference: String(r.reference),
     reference_normalized: String(r.reference_normalized),
@@ -417,6 +428,15 @@ export async function getPlanCatalogue(
 }
 
 // ------------------------------------------------------------ entitlement
+function failOpenEntitlement(role?: string | null): Entitlement {
+  return {
+    installed: false,
+    status: role === "admin" ? "active" : "legacy_grandfathered",
+    planName: "Full access", subscription: null, limits: {},
+    usage: { monthlyOrders: 0, activeAccounts: 0 },
+  };
+}
+
 async function usageCounts(sql: Sql, merchantId: number): Promise<{ monthlyOrders: number; activeAccounts: number }> {
   const now = new Date();
   const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
@@ -430,12 +450,14 @@ async function usageCounts(sql: Sql, merchantId: number): Promise<{ monthlyOrder
   return { monthlyOrders: num(o?.c), activeAccounts: num(a?.c) };
 }
 
-
+/** FAIL OPEN: missing SaaS schema → installed:false + legacy_grandfathered
+ * (admin: active) so existing merchants are never blocked by an unapplied
+ * migration. Other DB errors propagate (assert* wrappers fail open). */
 export async function getMerchantEntitlement(
   sql: Sql, user: { id: number; role?: string | null; is_active?: boolean | null; isActive?: boolean | null },
 ): Promise<Entitlement> {
   try {
-    // Probe a SaaS table first so pre-019 is detected
+    // Probe a SaaS table first so pre-019 fails open deterministically
     // even for admins (installed flag must be honest).
     await sql`SELECT 1 FROM subscriptions LIMIT 1`;
     const dbUser = await fetchUser(sql, user.id);
@@ -467,7 +489,7 @@ export async function getMerchantEntitlement(
       usage: await usageCounts(sql, user.id),
     };
   } catch (e) {
-    if (isMissingSaasSchema(e)) throw new ApiError(503,"Billing database unavailable.");
+    if (isMissingSaasSchema(e)) return failOpenEntitlement(user.role);
     throw e;
   }
 }
@@ -488,14 +510,17 @@ const STATUS_BLOCK_MESSAGES: Record<string, string> = {
   awaiting_payment: "Choose and pay for a plan to start creating orders.",
 };
 
-/** Fail closed if merchant entitlement cannot be checked. */
+/** Live-order gate. Admin exempt; fail-open on missing schema (and on any
+ * non-ApiError, so a billing hiccup never blocks a merchant's checkout —
+ * the order insert itself still has to succeed). ApiError 403 when the
+ * derived status blocks or the monthly_orders quota is reached. */
 export async function assertCanCreateOrderSaas(
   sql: Sql, user: { id: number; role?: string | null; is_active?: boolean | null; isActive?: boolean | null },
 ): Promise<void> {
   if (user.role === "admin") return;
   try {
     const ent = await getMerchantEntitlement(sql, user);
-    if (!ent.installed) throw new ApiError(503,"Billing database unavailable.");
+    if (!ent.installed) return; // fail open pre-019
     if (!canCreateOrders(ent.status)) {
       throw new ApiError(403, STATUS_BLOCK_MESSAGES[ent.status] ??
         `Your subscription status (${ent.status}) does not allow creating orders.`);
@@ -524,19 +549,19 @@ export async function assertCanCreateOrderSaas(
     }
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    throw new ApiError(503,"Subscription checks are unavailable.");
+    console.error("[saas] assertCanCreateOrderSaas failed open:", e);
   }
 }
 
 /** Payment-account gate: active_accounts limit only (per contract).
- * Refuse writes if entitlement checks fail. */
+ * Fail-open exactly like assertCanCreateOrderSaas. */
 export async function assertCanAddAccountSaas(
   sql: Sql, user: { id: number; role?: string | null; is_active?: boolean | null; isActive?: boolean | null },
 ): Promise<void> {
   if (user.role === "admin") return;
   try {
     const ent = await getMerchantEntitlement(sql, user);
-    if (!ent.installed) throw new ApiError(503,"Billing database unavailable.");
+    if (!ent.installed) return;
     const limit = numericLimit(ent.limits, "active_accounts");
     if (limit !== null && ent.usage.activeAccounts >= limit) {
       throw new ApiError(403,
@@ -544,7 +569,7 @@ export async function assertCanAddAccountSaas(
     }
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    throw new ApiError(503,"Subscription checks are unavailable.");
+    console.error("[saas] assertCanAddAccountSaas failed open:", e);
   }
 }
 

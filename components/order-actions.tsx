@@ -46,7 +46,7 @@ export function ApproveUtrForm({ orderNo, amount }: { orderNo: string; amount: s
     >
       <FormMessage message={form.message} ok={form.ok} />
       <p className="text-xs text-[var(--muted)]">
-        Check the provider after matching this UTR and the exact amount in your bank statement.
+        Approve only after matching this UTR and the exact amount in your bank statement.
         The server re-verifies before the order is marked paid.
       </p>
       <div>
@@ -63,7 +63,7 @@ export function ApproveUtrForm({ orderNo, amount }: { orderNo: string; amount: s
         <FieldError errors={form.errors} name="received_amount" />
       </div>
       <button className="btn btn-success w-full" disabled={form.pending}>
-        {form.pending ? "Checking…" : "Check provider confirmation"}
+        {form.pending ? "Approving…" : "Approve UTR & mark paid"}
       </button>
     </form>
   );

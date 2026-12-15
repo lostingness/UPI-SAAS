@@ -1,25 +1,23 @@
-// Supply ADMIN_PASSWORD in the process environment.
-import { getSql } from "../lib/db";
+// Create (or update) an admin user. Usage:
+//   DATABASE_URL=... npx tsx scripts/create-admin.ts admin@example.com "Admin Name"
+// Password is read from ADMIN_PASSWORD env or prompted via stdin (never in argv).
+// Mirrors Artisan app:create-admin (updateOrCreate by email, min 10 chars).
+import { neon } from "@neondatabase/serverless";
 import bcrypt from "bcryptjs";
-import { existsSync } from "node:fs";
-if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+import { createInterface } from "node:readline";
+
+async function promptPassword(): Promise<string> {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve) => rl.question("Password (min 10 chars): ", (a) => { rl.close(); resolve(a); }));
+}
 async function main() {
   const url = process.env.DATABASE_URL;
-  if (!url) {
-    console.error("DATABASE_URL is not set.");
-    process.exit(1);
-  }
+  if (!url) { console.error("DATABASE_URL is not set."); process.exit(1); }
   const [email, name] = process.argv.slice(2);
-  if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
-    console.error("Usage: create-admin.ts <email> [name]");
-    process.exit(1);
-  }
-  const password = process.env.ADMIN_PASSWORD ?? "";
-  if (password.length < 10) {
-    console.error("Password must be at least 10 characters.");
-    process.exit(1);
-  }
-  const sql = getSql();
+  if (!email || !/^\S+@\S+\.\S+$/.test(email)) { console.error("Usage: create-admin.ts <email> [name]"); process.exit(1); }
+  const password = process.env.ADMIN_PASSWORD ?? (await promptPassword());
+  if (password.length < 10) { console.error("Password must be at least 10 characters."); process.exit(1); }
+  const sql = neon(url);
   const hash = await bcrypt.hash(password, 12);
   const rows = await sql`
     INSERT INTO users (name, email, password, role, is_active)
@@ -31,7 +29,4 @@ async function main() {
     ON CONFLICT (name) DO NOTHING`;
   console.log(`Admin ready: ${email} (id ${user.id})`);
 }
-main().catch((e) => {
-  console.error("Could not create admin");
-  process.exit(1);
-});
+main().catch((e) => { console.error(e); process.exit(1); });

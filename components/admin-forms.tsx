@@ -26,12 +26,14 @@ export function ManualOverrideForm({ orderNo, amount }: { orderNo: string; amoun
       }}
     >
       <FormMessage message={form.message} ok={form.ok} />
-      {form.ok && <p className="text-sm text-emerald-700 dark:text-emerald-300">Provider verified. The review is in the audit log.</p>}
+      {form.ok && <p className="text-sm text-emerald-700 dark:text-emerald-300">Override applied — the order is now paid and the override is recorded in the audit log.</p>}
       <div className="rounded-lg bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-amber-700 dark:text-amber-300 ring-1 ring-amber-500/30">
-        Records your evidence and checks the provider. Only a confirmed transaction can settle an order.
+        Manual override marks the order paid without a provider response. Use it only with independent evidence
+        (bank statement / provider dashboard). The amount must equal the order amount, and a reference + reason (20–500 chars) are required.
+        This action is written to the audit log with your identity.
       </div>
       <div>
-        <label htmlFor="mo-amount" className="label">Amount (₹, must equal payable amount)</label>
+        <label htmlFor="mo-amount" className="label">Amount (₹, must equal order amount)</label>
         <input id="mo-amount" type="number" min="0.01" step="0.01" required className="input" value={v.amount} onChange={set("amount")} />
         <FieldError errors={form.errors} name="amount" />
       </div>
@@ -44,12 +46,12 @@ export function ManualOverrideForm({ orderNo, amount }: { orderNo: string; amoun
       <div>
         <label htmlFor="mo-reason" className="label">Reason</label>
         <textarea id="mo-reason" required minLength={20} maxLength={500} rows={3}
-          placeholder="What evidence did you check and why are you requesting another verification?"
+          placeholder="What evidence did you check, and why is provider verification unavailable?"
           className="input" value={v.reason} onChange={set("reason")} />
         <FieldError errors={form.errors} name="reason" />
       </div>
       <button className="btn btn-danger w-full" disabled={form.pending}>
-        {form.pending ? "Checking…" : "Request provider verification"}
+        {form.pending ? "Applying override…" : "Mark paid by manual override"}
       </button>
     </form>
   );

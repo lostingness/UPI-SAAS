@@ -14,16 +14,6 @@ export async function GET(req: Request) {
     const environment = url.searchParams.get("environment") ?? "";
     const dateFrom = url.searchParams.get("date_from") ?? "";
     const dateTo = url.searchParams.get("date_to") ?? "";
-    if (
-      [dateFrom, dateTo].some(
-        (d) =>
-          d &&
-          (!/^\d{4}-\d{2}-\d{2}$/.test(d) ||
-            !Number.isFinite(Date.parse(d)) ||
-            new Date(d).toISOString().slice(0, 10) !== d),
-      )
-    )
-      return Response.json({ message: "Invalid date" }, { status: 422 });
     const page = Math.max(1, Number(url.searchParams.get("page") ?? 1) || 1);
     const rows = await sql`
       SELECT o.*, u.name AS merchant_name, u.email AS merchant_email,
@@ -34,11 +24,9 @@ export async function GET(req: Request) {
         AND (${status} = '' OR o.status = ${status})
         AND (${provider} = '' OR pa.provider = ${provider})
         AND (${environment} = '' OR o.environment = ${environment})
-        AND (${dateFrom} = '' OR o.created_at >= NULLIF(${dateFrom},'')::date)
-        AND (${dateTo} = '' OR o.created_at < NULLIF(${dateTo},'')::date + INTERVAL '1 day')
+        AND (${dateFrom} = '' OR o.created_at >= ${dateFrom})
+        AND (${dateTo} = '' OR o.created_at < ${dateTo}::date + INTERVAL '1 day')
       ORDER BY o.created_at DESC LIMIT 25 OFFSET ${(page - 1) * 25}`;
     return ok(rows);
-  } catch (e) {
-    return handleError(e);
-  }
+  } catch (e) { return handleError(e); }
 }

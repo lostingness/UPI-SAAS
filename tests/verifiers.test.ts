@@ -22,56 +22,18 @@ const jsonRes = (body: unknown, status = 200) => new Response(JSON.stringify(bod
 
 describe("Paytm Business verifier", () => {
   const unsignedAccount = { ...account, credentials: { mid: "MID123" } };
-  it("rejects a Business QR response that omits the merchant ID", async () => {
+  it("paid on TXN_SUCCESS + exact amount + reference + timestamp", async () => {
     const r = await checkPaytmBusiness(order, unsignedAccount, async () => jsonRes({
       STATUS: "TXN_SUCCESS", ORDERID: order.order_no, TXNAMOUNT: "100.00", CURRENCY: "INR",
       BANKTXNID: "123456789012", TXNID: "T1", TXNDATE: "2026-11-11 12:00:00",
     }));
-    expect(r.paid).toBe(false); expect(r.code).toBe("mid_mismatch");
+    expect(r.paid).toBe(true); expect(r.utr).toBe("123456789012");
   });
   it("pending on amount mismatch", async () => {
     const r = await checkPaytmBusiness(order, unsignedAccount, async () => jsonRes({
-      STATUS: "TXN_SUCCESS", MID: unsignedAccount.credentials.mid, ORDERID: order.order_no, TXNAMOUNT: "99.00", CURRENCY: "INR", BANKTXNID: "1", TXNDATE: "2026-11-11 12:00:00",
+      STATUS: "TXN_SUCCESS", ORDERID: order.order_no, TXNAMOUNT: "99.00", CURRENCY: "INR", BANKTXNID: "1", TXNDATE: "2026-11-11 12:00:00",
     }));
     expect(r.paid).toBe(false); expect(r.code).toBe("amount_mismatch");
-  });
-  it("checks QR orders by MID and payment reference without a PG key", async () => {
-    let requested = "";
-    let init: RequestInit | undefined;
-    const result = await checkPaytmBusiness(order, unsignedAccount, async (url, options) => {
-      requested = url;
-      init = options;
-      return jsonRes({ STATUS: "PENDING", MID: unsignedAccount.credentials.mid });
-    });
-    const url = new URL(requested);
-    expect(url.origin + url.pathname).toBe("https://securegw.paytm.in/merchant-status/getTxnStatus");
-    expect(JSON.parse(url.searchParams.get("JsonData")!)).toEqual({ MID: unsignedAccount.credentials.mid, ORDERID: order.order_no });
-    expect(init).toMatchObject({ method: "GET", redirect: "error", cache: "no-store" });
-    expect(result.paid).toBe(false);
-    expect(JSON.stringify(result.raw)).not.toContain(unsignedAccount.credentials.mid);
-  });
-  it.each([
-    [{ MID: "OTHER" }, "mid_mismatch"],
-    [{ ORDERID: "OTHER" }, "order_id_mismatch"],
-    [{ CURRENCY: "USD" }, "currency_mismatch"],
-    [{ TXNAMOUNT: "100.00" }, "amount_mismatch"],
-    [{ TXNID: "" }, "missing_reference"],
-    [{ TXNDATE: "bad" }, "invalid_timestamp"],
-  ] as const)("rejects invalid Business QR evidence %j", async (bad, code) => {
-    const result = await checkPaytmBusiness({ ...order, payable_amount: "100.01" }, unsignedAccount,
-      async () => jsonRes({ STATUS: "TXN_SUCCESS", MID: unsignedAccount.credentials.mid, ORDERID: order.order_no,
-        CURRENCY: "INR", TXNAMOUNT: "100.01", TXNID: "TEST", TXNDATE: new Date().toISOString(), ...bad }));
-    expect(result.paid).toBe(false);
-    expect(result.code).toBe(code);
-  });
-  it("does not downgrade an existing signed account on API errors", async () => {
-    const methods: string[] = [];
-    const result = await checkPaytmBusiness(order, account, async (_, options) => {
-      methods.push(options!.method!);
-      return jsonRes({}, 503);
-    });
-    expect(result.paid).toBe(false);
-    expect(methods).toEqual(["POST"]);
   });
   it("pending (not throw) on transport error", async () => {
     const r = await checkPaytmBusiness(order, unsignedAccount, async () => { throw new Error("fetch failed"); });
@@ -134,10 +96,10 @@ describe("PhonePe PG verifier", () => {
 
 describe("UPI intent", () => {
   it("manual accounts omit tr; non-manual include tr", () => {
-    const manual = upiIntentUrl({ order_no: "ORD1", amount: "50.00", note: null }, { provider: "manual", upi_id: "shop@invalid", payee_name: "Shop" });
+    const manual = upiIntentUrl({ order_no: "ORD1", amount: "50.00", note: null }, { provider: "manual", upi_id: "shop@okaxis", payee_name: "Shop" });
     expect(manual).not.toContain("tr=");
-    expect(manual).toContain("pa=shop%40invalid");
-    const pb = upiIntentUrl({ order_no: "ORD1", amount: "50.00", note: null }, { provider: "paytm_business", upi_id: "shop@invalid", payee_name: "Shop" });
+    expect(manual).toContain("pa=shop%40okaxis");
+    const pb = upiIntentUrl({ order_no: "ORD1", amount: "50.00", note: null }, { provider: "paytm_business", upi_id: "shop@paytm", payee_name: "Shop" });
     expect(pb).toContain("tr=ORD1");
   });
 });

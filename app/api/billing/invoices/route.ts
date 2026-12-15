@@ -1,4 +1,3 @@
-import { transaction } from "@/lib/db";
 import { z } from "zod";
 import { requireMerchant } from "@/lib/auth";
 import { parseBody } from "@/lib/validate";
@@ -9,17 +8,11 @@ import { merchantArg, positiveInt } from "../../_saas-helpers";
 export const dynamic = "force-dynamic";
 
 const schema = z
-  .object({
-    plan_price_id: positiveInt.optional(),
-    planPriceId: positiveInt.optional(),
-  })
+  .object({ plan_price_id: positiveInt.optional(), planPriceId: positiveInt.optional() })
   .refine((d) => d.plan_price_id != null || d.planPriceId != null, {
-    message: "plan_price_id is required",
-    path: ["plan_price_id"],
+    message: "plan_price_id is required", path: ["plan_price_id"],
   })
-  .transform((d) => ({
-    plan_price_id: (d.plan_price_id ?? d.planPriceId) as number,
-  }));
+  .transform((d) => ({ plan_price_id: (d.plan_price_id ?? d.planPriceId) as number }));
 
 // POST /api/billing/invoices {plan_price_id} — request an invoice for a
 // plan price and start checkout (manual UPI instructions or gateway order,
@@ -32,17 +25,10 @@ export async function POST(req: Request) {
   try {
     const user = await requireMerchant();
     const data = parseBody(schema, await readJson(req));
-    return await transaction(async (sql) => {
-      const merchant = merchantArg(user);
-      const invoice = await requestInvoice(sql, merchant, data.plan_price_id);
-      const checkout = await startInvoiceCheckout(
-        sql,
-        merchant,
-        Number(invoice.id),
-      );
-      return ok({ invoice, checkout }, 201);
-    });
-  } catch (e) {
-    return handleError(e);
-  }
+    const sql = getSql();
+    const merchant = merchantArg(user);
+    const invoice = await requestInvoice(sql, merchant, data.plan_price_id);
+    const checkout = await startInvoiceCheckout(sql, merchant, Number(invoice.id));
+    return ok({ invoice, checkout }, 201);
+  } catch (e) { return handleError(e); }
 }

@@ -1,5 +1,18 @@
--- Billing, subscriptions and merchant approval.
+-- 019_create_saas.sql — SaaS edition delta (mynkdev-21/UPI-Gateway-saas
+-- migrations 2026_11_21..2026_12_03) ported to Postgres.
+--
+-- ADDITIVE ONLY: new tables plus nullable/defaulted columns on users and
+-- orders. Nothing existing is altered, renamed or dropped, so gamma (which
+-- shares this database) is unaffected: existing merchants get
+-- approval_status='approved' and no subscription row, which the SaaS code
+-- treats as legacy-grandfathered (full access, as today).
+--
+-- NOTE: migrations are applied manually (`npm run migrate`). This file
+-- shipping in the repo does not change any live database until run.
+-- The SaaS UI/API degrade honestly (503 with a named reason on mutations,
+-- fail-open entitlement reads) until this migration is applied.
 
+-- Merchant approval + subscription expiry mirror (2026_11_21).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_ends_at TIMESTAMPTZ NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS approval_status VARCHAR(16) NOT NULL DEFAULT 'approved';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ NULL;

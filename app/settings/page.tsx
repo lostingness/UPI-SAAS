@@ -72,7 +72,7 @@ export default async function SettingsPage() {
           <RegenerateKeysButton />
         </Section>
 
-        <Section title="Sandbox credentials" intro="Test pending and unsuccessful checkouts without contacting payment providers.">
+        <Section title="Sandbox credentials" intro="Create simulated payments without contacting Paytm, PhonePe, banks, or UPI providers.">
           {s.sandboxApiKey ? (
             <>
               <div>

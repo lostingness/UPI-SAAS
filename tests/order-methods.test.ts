@@ -77,8 +77,6 @@ class FakeDb {
 
   sql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join("?").trimStart();
-    if (text.includes("FOR UPDATE") || text.includes("FROM subscriptions") || text.includes("FROM users WHERE id") && text.includes("approval_status")) return [];
-    if (text.includes("COUNT(*) AS c")) return [{c:0}];
     if (text.startsWith("CREATE TABLE") || text.startsWith("CREATE UNIQUE INDEX") || text.startsWith("CREATE INDEX")) return [];
     if (text.startsWith("SELECT rotation_mode FROM users")) {
       return [{ rotation_mode: "random" }];
@@ -201,7 +199,7 @@ class FakeDb {
 
   seedAccount(over: Partial<FakeAccount> = {}): FakeAccount {
     const a: FakeAccount = {
-      id: 3, user_id: 7, provider: "manual", label: "Test UPI", upi_id: "shop@invalid",
+      id: 3, user_id: 7, provider: "manual", label: "Test UPI", upi_id: "shop@okaxis",
       payee_name: "Shop", credentials: null, is_active: true, is_default: true,
       daily_limit: null, ...over,
     };

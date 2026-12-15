@@ -23,7 +23,7 @@ BEGIN
     FROM pg_constraint con
     JOIN pg_class rel ON rel.oid = con.conrelid
     JOIN pg_attribute att ON att.attrelid = rel.oid AND att.attnum = ANY (con.conkey)
-   WHERE rel.oid = 'orders'::regclass
+   WHERE rel.relname = 'orders'
      AND att.attname = 'payment_account_id'
      AND con.contype = 'f'
    LIMIT 1;

@@ -1,92 +1,219 @@
-# UPI Gateway SaaS
+# UPI Gateway
 
-A self-hosted merchant dashboard, checkout and API for UPI payments, built with Next.js App Router, TypeScript and PostgreSQL. The UI, server routes and cron handlers run on Vercel with Node.js 24. The repository contains the application and its tests. No PHP host, persistent filesystem or separate queue worker is required.
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg) ![Next.js 16](https://img.shields.io/badge/Next.js-16-black) ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue) ![Neon Postgres](https://img.shields.io/badge/Postgres-Neon-00E5A0) ![Deploys on Vercel](https://img.shields.io/badge/Deploys%20on-Vercel-black)
 
-- [Migration inventory](docs/migration.md) lists the source features, database equivalents, operational differences and route surface.
-- [PostgreSQL operations](db/README.md) covers schema isolation, the initial plan and upgrades.
-- [License](LICENSE) and [attribution](NOTICE.md) apply to this independent port.
+> **Accept UPI payments straight into your own bank account. No middleman, no fee on every sale.**
 
-## Install locally
+**🔴 Live demo:** <https://upi-gateway-gamma.vercel.app>
 
-Use Node 24, npm and a dedicated PostgreSQL database. A pooled Neon connection is supported. The database role needs permission to create a schema on first install and to own its objects. Use separate databases for development, preview and production.
+## What it is
 
-```sh
-git clone https://github.com/lostingness/UPI-SAAS.git
-cd UPI-SAAS
-npm ci
-cp .env.example .env.local
-openssl rand -hex 32
+UPI Gateway is a self-hosted payment gateway for UPI. A customer scans your QR code or taps your payment link, pays with any UPI app, and the money goes **straight into your bank account**. The gateway never holds the money — it only checks the payment and tells your system what happened.
+
+Built for **small shops** (a payment link or QR code without an aggregator's cut), **developers** (one simple API, signed webhooks, a sandbox), and **anyone who wants to own their data** (orders, accounts, and logs in your own Neon Postgres database).
+
+Tech: Next.js 16 + TypeScript on Vercel, Neon Postgres.
+
+## Features
+
+- **Your own UPI ID** — payments land in your bank account, not a wallet.
+- **QR codes + payment links** — one link per order, shareable anywhere, in two QR methods (see below).
+- **UTR review** — customers submit their 12-digit UTR; you approve it against your bank statement.
+- **Signed webhooks** — every payment event, delivered with an HMAC signature.
+- **Sandbox** — test everything with fake orders, no real money.
+- **Dashboard** — orders, accounts, stats, and a notification bell for new payments.
+- **Sounds** — a short sound plays when an order is created or a payment arrives (mutable, real MP3 files in `public/sounds/`).
+
+## Two ways to take a payment
+
+Every order gets its own QR code with the exact amount in it. You pick the method when you create an order (Unique is preselected) or in Settings → QR.
+
+### Unique Amount (default)
+
+Each order gets a **slightly different amount, a few paise above the order amount**. A ₹500.00 order becomes **₹500.01** for one customer, **₹500.02** for the next. The customer must pay that exact amount — the pay screen says **"Pay exactly ₹500.01"** in big letters.
+
+Why? The small difference is the link between a bank-statement entry and an order. It lets you match a payment by amount alone. It is **not** proof by itself — a payment is only trusted after a provider check or your UTR approval (see Security).
+
+### Normal Amount
+
+The exact amount you enter, no extra paise — ₹500.00 for everyone. Good for a shop counter, a printed sign, or a fixed price (a ₹99 item, a ₹299 ticket). Two orders for the same amount can only be told apart by the order number or by UTR review.
+
+Rules: amounts use exact paise math (₹500.005 is rejected, never rounded). A Unique amount is never more than ₹1.00 above the order amount, and at most 100 tries are made to find a free one — if all are taken, order creation fails cleanly with 409. Amounts free up again when an order is paid, expires, or fails.
+
+## Easy setup
+
+You need: **Node.js 20+**, **npm**, and a free **Neon Postgres** account.
+
+### 1. Get the code
+
+```bash
+git clone https://github.com/lostingness/UPI2.git
+cd UPI
+npm install
 ```
 
-Run the last command separately for each of the four secrets below. Set the values in the ignored `.env.local`. Never put credentials in a public environment variable or source file.
+### 2. Add your secrets
 
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | PostgreSQL URI. External servers must present a trusted TLS certificate. |
-| `APP_URL` | Canonical origin, e.g. `http://127.0.0.1:3000` for local use. On Vercel production the project production URL takes priority. |
-| `SESSION_SECRET` | Random session-signing key. Rotating it revokes existing logins. |
-| `ENCRYPTION_KEY` | Separate 32-byte key in hex or base64. Back this up securely. Changing it without re-encrypting stored fields makes credentials and receipts unreadable. |
-| `CRON_SECRET` | Bearer token for scheduled maintenance, sent by Vercel Cron. |
-| `SETUP_TOKEN` | Private initial enrollment token. Required once for the first administrator. |
-| `ALLOW_REGISTRATION` | `false` for invite-only. When enabled, new merchants require approval. |
-| `RESEND_API_KEY` and `MAIL_FROM` | Optional Resend key and verified sender for reset links and subscription reminders. |
-
-Other limits, QR defaults, timeouts and retention settings are documented in [the environment template](.env.example). Keep provider evidence timestamp checks enabled.
-
-```sh
-npm run migrate
-npm run dev
+```bash
+cp .env.example .env.local   # fill in real values — never commit .env.local
 ```
 
-Open `/setup` on the configured origin and enter the private installation token, your own email and a strong password. Setup is locked once the admin exists. Remove `SETUP_TOKEN` and restart or redeploy. There is no default login. The operator recovery command `npm run create-admin -- <email> "<name>"` reads `ADMIN_PASSWORD` from the process environment and should only be run against a trusted database with the intended admin email.
+| Setting | What it is |
+|---|---|
+| `DATABASE_URL` | Your Neon **pooled** connection string. Keep it secret. |
+| `SESSION_SECRET` | Signs the login cookie. Make one: `openssl rand -base64 48` |
+| `ENCRYPTION_KEY` | 32-byte key for stored secrets. Make one: `openssl rand -base64 32` |
+| `CRON_SECRET` | Protects `/api/cron/*`. Make one: `openssl rand -hex 32` |
+| `APP_URL` | The public URL of your deployment, e.g. `https://your-domain.example` |
+| `ALLOW_REGISTRATION` | `false` (default). Set `true` only to open merchant signups. |
 
-## Vercel
+Everything else has a safe default. The full list is in [`.env.example`](.env.example) — placeholders only, never real values.
 
-Import this repository with Next.js at the root, Node 24, `npm ci` and the standard `npm run build` command. Set the production variables above in the project dashboard before deploying. Use sensitive storage for production keys. Keep the initial enrollment token in a password manager until setup is complete.
+### 3. Make the tables
 
-A production build compiles the site and then applies outstanding SQL migrations in a locked transaction. Database errors fail the build. A preview deployment requires its own pre-migrated database. Local production mode uses `npm run migrate && npm run build && npm start`. Check `GET /api/health` for HTTP 200 and `database=ready`. Health probes the database and required keys independently of merchant and mail configuration.
-
-## Enable payment collection
-
-1. Sign in as admin, confirm the password and create or approve a merchant. Assign access under subscriptions, and configure plans, prices and platform billing details as needed.
-2. Sign in as that merchant and add a payment account under `/accounts/new`. Use credentials issued to that merchant. Account secrets are encrypted on the server. No global merchant or payout identity is bundled.
-3. Configure the inbound notification URL in the provider dashboard and set the merchant's own outbound HTTPS endpoint and approved redirect domains in Settings. Generate API credentials and keep them on the merchant server.
-4. Before offering live checkout, test the specific account with the provider, verify the returned order and amount in the provider dashboard, and confirm the delivery log at the receiving application.
-
-| Account | Inputs and behavior |
-| --- | --- |
-| Paytm PG | MID, merchant key, website name and production environment. Configure `/api/webhooks/inbound/paytm` on the public HTTPS origin. Signed status is required. |
-| PhonePe PG v2 | Production client ID, client version and secret. Configure matching callback username and password for `/api/webhooks/inbound/phonepe`. |
-| Paytm for Business | Account label, business name, UPI ID from the Business QR and matching MID. No merchant key or inbound callback setup required. The server checks the merchant and order via Paytm's unofficial QR status lookup. |
-| Manual UPI | Merchant UPI ID and payee name. QR and UTR review only. A manual-only account cannot produce a provider-confirmed paid order. |
-
-The Business QR lookup uses HTTPS and has no signed response guarantee. It may be unavailable or omit information for some accounts. The server requires matching MID, order ID, exact payable amount, INR, a transaction reference and a valid transaction time. Missing evidence leaves the order unconfirmed. For signed Paytm status checks, use Paytm PG. Previously configured accounts with a key stay on signed verification and never fall back to this lookup.
-
-The sandbox API exercises pending, timeout, rejection, failure and expiry paths. It cannot issue a paid confirmation. A return URL, uploaded receipt, UTR, administrator request or inbound notification alone cannot settle an order. Authenticated callbacks cause an independent provider query. A separate subscription invoice can be reconciled by an administrator after independent bank evidence checks.
-
-## Merchant API
-
-See `/docs` for the request fields. For a real order, set the following shell variables on your server. Reuse the same client order ID, body and idempotency key when retrying. A conflicting request returns an error.
-
-```sh
-curl -fsS "$APP_URL/api/v1/orders" \
-  -H "X-Api-Key: $API_KEY" -H "X-Api-Secret: $API_SECRET" \
-  -H "Idempotency-Key: $CLIENT_ORDER_ID" -H 'Content-Type: application/json' \
-  --data "{\"client_order_id\":\"$CLIENT_ORDER_ID\",\"amount\":\"100.00\"}"
+```bash
+npm run migrate   # creates the tables in your Neon database
 ```
 
-Use the returned payment link. Read `GET /api/v1/orders/{orderNo}` and `GET /api/v1/accounts` with the same authentication headers. When unique QR amounts are active, display and reconcile the exact payable amount including the paise adjustment. Fulfill only once after confirming the expected live order and status server-side.
+### 4. Run it
 
-Outbound events carry `X-Event-Id`, `X-Event` and `X-Signature` (`t=<unix seconds>,v1=<hex>`). Compute HMAC-SHA256 over the timestamp, a dot and the exact raw request body using the matching merchant webhook secret. Check the timestamp within 300 seconds, compare signatures in constant time, and store the event ID atomically with any fulfillment. Return a 2xx after durable receipt. Delivery is at least once. Use different URLs and secrets for sandbox and live events.
-
-## Operations and checks
-
-`vercel.json` schedules daily recovery checks, delivery retries, payload archival, retention pruning and billing maintenance. Customer status requests, authenticated callbacks and initial outbox dispatch run independently. For faster unattended recovery use a scheduler that supports minute intervals for `/api/cron/orders-check-pending` and `/api/cron/webhooks-dispatch` and hourly calls for `/api/cron/billing`. Send `Authorization: Bearer <CRON_SECRET>` by HTTPS. Monitor failed events, pending orders, database capacity and reminder backlog.
-
-```sh
-npm run typecheck
-npm test
-npm run build
+```bash
+npm run dev   # open http://localhost:3000
 ```
 
-For HTTP integration testing, use an **empty disposable local database** and `127.0.0.1` for both database and application hosts. Enable registration, supply all four local secrets, run migrations, start the built server on the configured port, then run `DISPOSABLE_DB=yes npm run test:integration` in a second terminal. This creates local fixtures. Never point integration tests at production. The suite exercises role boundaries, callback rejection, replay handling, billing, QR orders, pages and route methods. It does not establish that real merchant credentials or external email delivery work.
+### 5. Create the first admin
+
+Open `/setup` and create the first admin account. After that, `/setup` refuses with 409 — setup runs once, by design.
+
+That's it. You are ready to take payments.
+
+## Deploy on Vercel
+
+1. Import the repo into Vercel (framework: Next.js).
+2. Set `DATABASE_URL`, `SESSION_SECRET`, `ENCRYPTION_KEY`, and `CRON_SECRET` as **sensitive** env vars. Set `APP_URL` to the deployment's public URL.
+3. **Turn SSO / Deployment Protection off** for the project — otherwise Vercel puts a login in front of every page, including your pay links.
+4. Run the migrations against your Neon database (`npm run migrate` with `DATABASE_URL` set, or paste the files from `db/migrations/` into the Neon SQL editor, in order).
+5. Visit `/setup` and create the first admin.
+
+Crons live in [`vercel.json`](vercel.json) — 01:00 order checks, 02:00 webhook dispatch, 03:00 offload, 04:00 prune (once daily on the Hobby plan; per-minute on Pro). Cron endpoints need `Authorization: Bearer $CRON_SECRET`.
+
+**Costs, stated plainly.** The software is free (MIT). Vercel Hobby and Neon both have free tiers with limits — check their current plans. Paytm and PhonePe charge the merchant directly; the gateway adds no fee of its own.
+
+### Merchant signups
+
+Signups are **off** by default. To open them, set `ALLOW_REGISTRATION` to `true` in Vercel (plain — not sensitive) and redeploy. New accounts are always **merchants** — this form can never create an admin. Set it back to `false` (and redeploy) to close signups again.
+
+## Try it without real money
+
+- **Sandbox** — sandbox orders start with `TST…` (live orders start with `ORD…`). They never touch a provider. The sandbox can pretend to be six outcomes: success, failure, pending, expiry, timeout, invalid reference. Get sandbox API keys in Settings → API credentials (they start with `test_key_`).
+
+## API quickstart
+
+Full reference: [`/docs`](https://upi-gateway-gamma.vercel.app/docs) on the live site.
+
+Every API request sends two headers — `X-Api-Key` and `X-Api-Secret` — from Settings → API credentials. Keep the secret on your server only, never in a browser or mobile app. Live keys start with `key_`, sandbox keys with `test_key_`.
+
+### Create an order
+
+```bash
+curl -X POST $APP_URL/api/v1/orders \
+  -H "X-Api-Key: $UPI_API_KEY" \
+  -H "X-Api-Secret: $UPI_API_SECRET" \
+  -H "Idempotency-Key: order-1001" \
+  -d '{"amount": "499.00", "currency": "INR", "client_order_id": "order-1001",
+       "customer": {"name": "Asha Verma", "email": "asha@example.com"},
+       "redirect_url": "https://shop.example.com/thanks"}'
+```
+
+Response — `201 {success: true, data: …}` with `order_id`, `payment_url`, `upi_intent`, and `expires_at`. Every response carries an `X-Request-Id` header — include it when reporting a problem.
+
+| Field | Notes |
+|---|---|
+| `amount` | Required. ₹1–₹1,00,000, up to 2 decimals. |
+| `client_order_id` | Required. Your unique reference. Reusing one returns **409**. |
+| `qr_method` | Optional. `unique` (default) or `normal` — per-order, overrides Settings → QR. |
+| `payment_account_id` | Optional. Pay into this account; otherwise rotation picks one. |
+
+`customer_name`, `customer_email`, `customer_mobile`, `note` (up to 50 chars), and `redirect_url` are all optional. The redirect domain must be allowlisted in Settings first.
+
+### Other endpoints
+
+- `GET /api/health` — `{status, database_configured}` (no secrets).
+- `GET /api/v1/orders/[orderNo]` — by `order_no` or your `client_order_id`. Re-checks the provider first, so the status is fresh. Statuses: `pending`, `paid`, `review`, `expired`, `failed`.
+- `GET /api/v1/accounts` — your UPI accounts with `used_today` / `remaining_today`.
+- Checkout (public): `GET /api/pay/[orderNo]/status`, `POST /api/pay/[orderNo]/utr`, `POST /api/pay/[orderNo]/start`, `GET /api/pay/[orderNo]/qr` (PNG). Sandbox: `POST /api/sandbox/pay/[orderNo]/simulate`.
+- Webhooks: `order.paid`, `order.expired`, `order.under_review`, `order.failed`, `order.pending`, `order.timeout` — signed JSON, HMAC-SHA256 over `timestamp + "." + raw_body`, 5-minute tolerance. Events sit in a durable outbox and retry with backoff (30 s, 2 min, 10 min, 30 min, 1 h — up to 6 tries).
+
+Errors: `401` bad key/secret · `403` someone else's data (or disabled merchant) · `404` not found · `409` duplicate `client_order_id` / no unique amount free · `422` bad input · `429` rate limited (respect `Retry-After`) · `500` server error (retry with the same `Idempotency-Key`).
+
+## Security
+
+- **Never paid on a UTR alone.** Only a provider response (exact amount + order ID + currency + fresh timestamp), a merchant UTR approval, or an audited admin override marks an order paid.
+- **Payer tokens.** Loading a pay page mints short-lived, single-use tokens bound to that order. A UTR submit or a fresh hosted-checkout start needs its token; without one the request is refused (401) and the order is untouched.
+- **Cross-merchant isolation.** Every order, account, and UTR check is scoped to the logged-in merchant in SQL. Another merchant's order reads as 404 — the same 404 as a nonexistent order.
+- **Webhook signing + SSRF hardening.** HMAC-SHA256, 5-minute tolerance, constant-time compare, duplicate `event_id` ignored. Webhook and redirect URLs are re-checked before sending (public IPs only) and redirects go only to domains you allowlisted.
+- **Secrets at rest.** Provider credentials and API secrets are stored AES-256-GCM encrypted in your own database. Never logged, never returned by any API.
+- **What this is not.** There is no password-reset flow. The Paytm Business status API is unofficial and may change without notice. With no provider credentials set up, verification returns "provider not configured" and orders stay pending — no fake payments, ever.
+
+## Tests
+
+```bash
+npm test   # vitest run — 243 tests, all passing
+```
+
+- **Unit tests (mocked):** Paytm checksum, webhook HMAC (valid / tampered / stale), SSRF rules, UTR-alone-does-not-mark-paid, order-creation idempotency, authz boundary, the three verifiers, payer-token and pay-surface policies, order methods, MP3 sound wiring.
+- **Live tests (Round 7, real Neon DB):** 13/13 passed with two throwaway merchants — cross-order reads 404, foreign account 422, UTR without token 401 with the order unchanged, UTR with token → review, consumed-token replay 401, hosted start without token 401, start budget exhausted → 429, foreign approve/reject 404.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| `Database not configured` on the landing page, `/setup`, or `/pay/*` | `DATABASE_URL` is missing or wrong. Set the Neon **pooled** connection string, then re-check. `GET /api/health` reports `database_configured`. |
+| `/setup` returns 409 | The gateway is already installed. By design — setup runs once. |
+| `409` on `POST /api/v1/orders` | Either the `client_order_id` was already used, or (Unique Amount) every amount within ₹1.00 is taken. Retry in a few minutes — amounts free up when orders expire or are paid. |
+| `422` "account not found" on order creation | The `payment_account_id` does not exist or belongs to another merchant. Leave it out and let rotation pick one. |
+| `422` "Amount must have at most 2 decimal places" | Amounts are exact to the paise (e.g. `499.00`). `500.005` is rejected, never rounded. |
+| Orders stay pending after a manual UPI payment | Expected without a provider API: the gateway cannot see a manual payment by itself. The customer submits their UTR, and you approve it in the dashboard. |
+| `mark-paid` always errors | Deliberate. That route is a disabled stub — there is no API that marks an order paid without proof. |
+
+## SaaS plans & billing (optional)
+
+The gateway can also run as a SaaS: subscription **plans** with monthly/yearly prices and
+entitlement limits (orders per month, active payment accounts), merchant **approval** with a
+14-day trial for new merchants, **invoices** (`BILL-YYYY-…`) with tax breakdowns, credit notes,
+reconciliation, a public **contact form**, and an admin **system-health** page. Merchants manage
+their plan at `/subscription` and pay invoices at `/billing`; admins manage plans, subscriptions
+and billing under `/admin/plans`, `/admin/subscriptions` and `/admin/billing`. The landing page
+shows a pricing section only when purchasable plans exist.
+
+**Migration 019 approval:** SaaS tables arrive in `db/migrations/019_create_saas.sql` and are
+**not applied automatically to a shared/production database** — apply it only after explicit
+approval, with `npm run migrate`. Until then everything degrades honestly: existing merchants
+keep full access (legacy grandfathered, entitlement reads fail open), SaaS pages show a
+"migration 019 not applied" card instead of fake data, and SaaS mutations return `503`.
+
+**Billing setup:** after migration 019, (1) fill in **Admin → Billing → Billing settings**
+(seller/legal name and address, payment instructions, tax mode and CGST/SGST/IGST rates,
+contact details) — invoice requests are blocked until these are complete; (2) create plans
+under **Admin → Plans**; (3) make sure the admin's default payment account is the one that
+should receive subscription payments. With a **manual UPI** account, the merchant pays the QR
+on the invoice page and submits the UPI reference; an admin then approves it only against
+bank evidence (reference, amount, date, receiving account, record locator — the full checklist
+is enforced). With an **automatic provider** account, checkout creates a gateway order and only
+a provider-verified payment settles the invoice. A merchant-submitted reference alone **never**
+marks an invoice paid.
+
+**`ENCRYPTION_KEY` note:** no new environment variables are needed for SaaS. Automatic-provider
+billing checkout decrypts the stored provider credentials, so it needs `ENCRYPTION_KEY` set to
+the same value the credentials were encrypted with; if it is unset, automatic checkout degrades
+with an honest error and manual UPI billing still works.
+
+## License
+
+MIT License — see [`LICENSE`](LICENSE).
+
+This project is a Next.js/TypeScript reimplementation of the original Laravel UPI Gateway by [mynkdev-21](https://github.com/mynkdev-21/upi-gateway) (MIT), rebuilt for Vercel + Neon Postgres.
+
+---
+
+<p align="center"><sub>Developed by Mohit 🩷</sub></p>

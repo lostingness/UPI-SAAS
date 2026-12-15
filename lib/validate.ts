@@ -69,10 +69,8 @@ export const createAccountSchema = z.object({
   payee_name: z.string().max(255).optional().nullable(),
   daily_limit: z.number().min(1).max(10000000).optional().nullable(),
   mid: z.string().regex(/^[A-Za-z0-9]+$/).max(40).optional().nullable(),
-  merchant_key: z.string().min(16).max(100).or(z.literal("")).optional().nullable(),
+  merchant_key: z.string().max(100).optional().nullable(),
   website_name: z.string().regex(/^[A-Za-z0-9_]+$/).max(40).optional().nullable(),
-  webhook_username: z.string().min(1).max(150).optional(),
-  webhook_password: z.string().min(8).max(200).optional(),
   client_id: z.string().max(150).optional().nullable(),
   client_secret: z.string().max(200).optional().nullable(),
   client_version: z.string().max(10).optional().nullable(),
@@ -115,7 +113,7 @@ export const setupAdminSchema = z.object({
   password: z.string().min(10), password_confirmation: z.string().min(10),
 }).refine((d) => d.password === d.password_confirmation, { message: "Passwords do not match", path: ["password_confirmation"] });
 export const sandboxSimulateSchema = z.object({
-  outcome: z.enum(["failed", "pending", "expired", "timeout", "invalid_reference"]),
+  outcome: z.enum(["success", "failed", "pending", "expired", "timeout", "invalid_reference"]),
 });
 
 export function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {

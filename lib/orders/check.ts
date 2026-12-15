@@ -7,21 +7,13 @@
 // Sandbox: no provider call — expire if past expiry, else return.
 // Live: past expiry + outside late grace → expire without a provider call;
 // else claim lease → verifier->check() → paid → markPaid; past expiry → expire.
-import { transaction, getSql, first, type Row } from "../db";
+import { getSql, first, type Row } from "../db";
 import { gatewayConfig } from "../config/gateway";
 import type { OrderRow } from "./types";
-import {
-  isPastExpiry,
-  canRecoverLatePayment,
-  isWithinLatePaymentGrace,
-} from "./types";
+import { isPastExpiry, canRecoverLatePayment, isWithinLatePaymentGrace } from "./types";
 import { verifyOrder } from "../verifiers";
 import { scrubProviderResponse } from "../verifiers/verification-result";
-import {
-  decryptAccountCredentials,
-  paymentEnvironmentFor,
-  type AccountRow,
-} from "./create";
+import { decryptAccountCredentials, paymentEnvironmentFor, type AccountRow } from "./create";
 import { markPaidInDb } from "./mark-paid";
 import { expireOrderInDb } from "./expire";
 import crypto from "node:crypto";
@@ -37,56 +29,36 @@ import crypto from "node:crypto";
 // longer held hostage by it.
 const ORDER_LOOKUP_TIMEOUT_MS = 8000;
 
-function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  label: string,
-): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error(`${label} timed out after ${ms}ms`)),
-      ms,
-    );
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 export async function loadOrderByNo(orderNo: string): Promise<OrderRow | null> {
   const sql = getSql();
-  const row = first<OrderRow>(
-    await withTimeout(
-      sql`SELECT * FROM orders WHERE order_no = ${orderNo}`,
-      ORDER_LOOKUP_TIMEOUT_MS,
-      "loadOrderByNo",
-    ),
-  );
+  const row = first<OrderRow>(await withTimeout(
+    sql`SELECT * FROM orders WHERE order_no = ${orderNo}`,
+    ORDER_LOOKUP_TIMEOUT_MS, "loadOrderByNo",
+  ));
   return row ?? null;
 }
-export async function loadAccount(
-  accountId: number | null,
-): Promise<AccountRow | null> {
+export async function loadAccount(accountId: number | null): Promise<AccountRow | null> {
   if (!accountId) return null;
   const sql = getSql();
-  const row = first<AccountRow>(
-    await withTimeout(
-      sql`SELECT * FROM payment_accounts WHERE id = ${accountId}`,
-      ORDER_LOOKUP_TIMEOUT_MS,
-      "loadAccount",
-    ),
-  );
+  const row = first<AccountRow>(await withTimeout(
+    sql`SELECT * FROM payment_accounts WHERE id = ${accountId}`,
+    ORDER_LOOKUP_TIMEOUT_MS, "loadAccount",
+  ));
   return row ?? null;
 }
 
-async function acquireLease(
-  order: OrderRow,
-  force = false,
-): Promise<{ token: string; generation: number } | null> {
+async function acquireLease(order: OrderRow, force = false): Promise<{ token: string; generation: number } | null> {
   const sql = getSql();
   const token = crypto.randomUUID();
-  const expiresAt = new Date(
-    Date.now() + gatewayConfig.verificationLeaseSeconds * 1000,
-  ).toISOString();
+  const expiresAt = new Date(Date.now() + gatewayConfig.verificationLeaseSeconds * 1000).toISOString();
   // A forced check (verified PG return / budgeted return route) must not
   // be silently throttled by the poll interval — the old SQL applied the
   // throttle even when force=true, so the return carrying the success
@@ -102,9 +74,7 @@ async function acquireLease(
       AND (last_checked_at IS NULL OR last_checked_at <= NOW() - (${throttleSeconds} * INTERVAL '1 second'))
     RETURNING verification_generation`;
   const row = (updated as { verification_generation: number }[])[0];
-  return row
-    ? { token, generation: Number(row.verification_generation) }
-    : null;
+  return row ? { token, generation: Number(row.verification_generation) } : null;
 }
 
 export interface CheckOrderOpts {
@@ -114,40 +84,23 @@ export interface CheckOrderOpts {
   onLeaseAcquired?: () => void;
 }
 
-export async function checkOrder(
-  order: OrderRow,
-  force = false,
-  opts: CheckOrderOpts = {},
-): Promise<OrderRow> {
+export async function checkOrder(order: OrderRow, force = false, opts: CheckOrderOpts = {}): Promise<OrderRow> {
   const now = new Date();
   if (order.status === "paid" || order.status === "failed") return order;
   if (order.environment === "sandbox") {
-    if (order.status === "pending" && isPastExpiry(order, now)) {
-      await expireOrderInDb(order);
-      return { ...order, status: "expired" };
-    }
+    if (order.status === "pending" && isPastExpiry(order, now)) { await expireOrderInDb(order); return { ...order, status: "expired" }; }
     return order;
   }
-  if (
-    order.status === "expired" &&
-    !canRecoverLatePayment(order, gatewayConfig.latePaymentGraceHours, now)
-  )
-    return order;
-  if (
-    order.status === "pending" &&
-    isPastExpiry(order, now) &&
-    !isWithinLatePaymentGrace(order, gatewayConfig.latePaymentGraceHours, now)
-  ) {
-    await expireOrderInDb(order);
-    return { ...order, status: "expired" };
+  if (order.status === "expired" && !canRecoverLatePayment(order, gatewayConfig.latePaymentGraceHours, now)) return order;
+  if (order.status === "pending" && isPastExpiry(order, now) && !isWithinLatePaymentGrace(order, gatewayConfig.latePaymentGraceHours, now)) {
+    await expireOrderInDb(order); return { ...order, status: "expired" };
   }
   const account = await loadAccount(order.payment_account_id);
   if (!account) return order;
   // Throttle unless forced.
   if (!force && order.last_checked_at) {
     const last = new Date(order.last_checked_at).getTime();
-    if (Date.now() - last < gatewayConfig.checkIntervalSeconds * 1000)
-      return order;
+    if (Date.now() - last < gatewayConfig.checkIntervalSeconds * 1000) return order;
   }
   const lease = await acquireLease(order, force);
   if (!lease) return order; // another invocation holds the lease / throttled
@@ -158,37 +111,24 @@ export async function checkOrder(
   // Paytm PG account is a LIVE account. Passing "production" through
   // made markPaid reject every genuine PG success as an environment
   // mismatch (payment succeeded, order never verified).
-  const appEnvironment = paymentEnvironmentFor(
-    account.provider,
-    creds.environment,
-  );
+  const appEnvironment = paymentEnvironmentFor(account.provider, creds.environment);
   const result = await verifyOrder(
-    {
-      ...order,
-      amount: order.amount,
-      payment_account_id: order.payment_account_id,
-    },
+    { ...order, amount: order.amount, payment_account_id: order.payment_account_id },
     account.provider,
     { id: account.id, credentials: creds, environment: appEnvironment },
   );
   if (result.paid) {
     try {
-      const outcome = await transaction(async () =>
-        markPaidInDb({ ...order, verification_token: lease.token }, result, {
-          accountProvider: account.provider,
-          accountId: account.id,
-          accountEnvironment: appEnvironment,
-          existingUtrUsed: async (utr, userId) => {
-            const sql = getSql();
-            const rows =
-              await sql`SELECT id FROM orders WHERE user_id = ${userId} AND utr = ${utr} AND id <> ${order.id} LIMIT 1`;
-            return (rows as unknown[]).length > 0;
-          },
-        }),
-      );
-      return outcome === "paid"
-        ? ((await loadOrderByNo(order.order_no)) ?? order)
-        : order;
+      const outcome = await markPaidInDb(order, result, {
+        accountProvider: account.provider, accountId: account.id,
+        accountEnvironment: appEnvironment,
+        existingUtrUsed: async (utr, userId) => {
+          const sql = getSql();
+          const rows = await sql`SELECT id FROM orders WHERE user_id = ${userId} AND (utr = ${utr} OR customer_utr = ${utr}) AND id <> ${order.id} LIMIT 1`;
+          return (rows as unknown[]).length > 0;
+        },
+      });
+      return outcome === "paid" ? { ...order, status: "paid" } : order;
     } catch (e) {
       // markPaid failed (evidence rejected / status changed): clear the
       // lease so the next check is not blocked until it expires, then
@@ -223,33 +163,20 @@ export async function checkOrder(
 }
 
 /** Scheduler phase 1+2: due pending orders, then recoverable expired orders. */
-export async function checkPendingBatch(): Promise<{
-  checked: number;
-  paid: number;
-  expired: number;
-}> {
+export async function checkPendingBatch(): Promise<{ checked: number; paid: number; expired: number }> {
   const sql = getSql();
   const due = (await sql`
-    SELECT * FROM orders WHERE status IN ('pending','review') AND environment='live'
+    SELECT * FROM orders WHERE status = 'pending'
       AND (last_checked_at IS NULL OR last_checked_at <= NOW() - (${gatewayConfig.checkIntervalSeconds} * INTERVAL '1 second'))
     ORDER BY last_checked_at NULLS FIRST, created_at ASC
     LIMIT ${gatewayConfig.pendingVerificationBatchSize}`) as OrderRow[];
-  let checked = 0,
-    paid = 0,
-    expired = 0;
+  let checked = 0, paid = 0, expired = 0;
   // `checked` counts only orders whose verification lease was actually
   // acquired — throttled / lease-held orders are skipped, not counted.
-  const countLease = () => {
-    checked++;
-  };
+  const countLease = () => { checked++; };
   for (const o of due) {
-    try {
-      const after = await checkOrder(o, false, { onLeaseAcquired: countLease });
-      if (after.status === "paid") paid++;
-      if (after.status === "expired") expired++;
-    } catch {
-      /* per-order errors isolated; last_checked_at was advanced by the lease claim */
-    }
+    try { const after = await checkOrder(o, false, { onLeaseAcquired: countLease }); if (after.status === "paid") paid++; if (after.status === "expired") expired++; }
+    catch { /* per-order errors isolated; last_checked_at was advanced by the lease claim */ }
   }
   const recoverable = (await sql`
     SELECT * FROM orders WHERE status = 'expired'
@@ -258,12 +185,8 @@ export async function checkPendingBatch(): Promise<{
     ORDER BY last_checked_at NULLS FIRST, created_at ASC
     LIMIT ${gatewayConfig.latePaymentBatchSize}`) as OrderRow[];
   for (const o of recoverable) {
-    try {
-      const after = await checkOrder(o, false, { onLeaseAcquired: countLease });
-      if (after.status === "paid") paid++;
-    } catch {
-      /* isolated */
-    }
+    try { const after = await checkOrder(o, false, { onLeaseAcquired: countLease }); if (after.status === "paid") paid++; }
+    catch { /* isolated */ }
   }
   return { checked, paid, expired };
 }

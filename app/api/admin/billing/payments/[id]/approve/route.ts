@@ -1,4 +1,3 @@
-import { transaction } from "@/lib/db";
 import { z } from "zod";
 import { requireAdminConfirmed } from "@/lib/auth";
 import { auditLog } from "@/lib/audit";
@@ -35,41 +34,20 @@ const schema = z.object({
 // payment is already verified and the invoice paid. This (or a
 // provider-verified gateway settlement) is the only path that marks a
 // billing invoice paid — never the merchant's reference alone.
-export async function POST(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const admin = await requireAdminConfirmed();
     const { id } = await params;
     const paymentId = parseIdParam(id);
     const evidence = parseBody(schema, await readJson(req));
-    return await transaction(async (sql) => {
-      const subscription = await approveBillingPayment(
-        sql,
-        admin.id,
-        paymentId,
-        evidence,
-      );
-      // Audit the decision + amount, not the bank evidence itself
-      // (reference/locator/receiving account stay in the verification row).
-      await auditLog(
-        sql,
-        admin.id,
-        "saas_billing_payment_approved",
-        "billing_payment",
-        paymentId,
-        {
-          amount_minor: evidence.amount_minor,
-          subscription_id: Number(subscription.id),
-          merchant_id: Number(subscription.merchant_user_id),
-          status: subscription.status,
-        },
-        getClientIp(req),
-      );
-      return ok({ subscription });
-    });
-  } catch (e) {
-    return handleError(e);
-  }
+    const sql = getSql();
+    const subscription = await approveBillingPayment(sql, admin.id, paymentId, evidence);
+    // Audit the decision + amount, not the bank evidence itself
+    // (reference/locator/receiving account stay in the verification row).
+    await auditLog(sql, admin.id, "saas_billing_payment_approved", "billing_payment", paymentId,
+      { amount_minor: evidence.amount_minor, subscription_id: Number(subscription.id),
+        merchant_id: Number(subscription.merchant_user_id), status: subscription.status },
+      getClientIp(req));
+    return ok({ subscription });
+  } catch (e) { return handleError(e); }
 }

@@ -12,7 +12,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
   const status = STATUSES.includes(sp.status ?? "") ? (sp.status ?? "") : "";
   const page = Math.max(1, Number(sp.page ?? 1) || 1);
   return (
-    <AdminShell active="/admin/orders" title="All orders" subtitle="Every order from every merchant. Select an order for the detail view and provider verification." next="/admin/orders">
+    <AdminShell active="/admin/orders" title="All orders" subtitle="Every order from every merchant. Select an order for the read-only detail view and manual override." next="/admin/orders">
       {() => <OrdersBody status={status} page={page} />}
     </AdminShell>
   );

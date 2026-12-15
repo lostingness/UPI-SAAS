@@ -83,7 +83,7 @@ export default async function BillingInvoicePage({ params }: { params: Promise<{
         <div className="card p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <h2 className="card-title">Invoice details</h2>
-            <a href={`/api/billing/${invoice.id}/pdf`} className="mr-3 text-sm underline">Download PDF</a><StatusPill status={invoice.status} label={statusLabel(invoice.status)} />
+            <StatusPill status={invoice.status} label={statusLabel(invoice.status)} />
           </div>
           <dl className="mt-4 space-y-2.5 text-sm">
             <div className="flex justify-between gap-3"><dt className="text-[var(--muted)]">Subtotal</dt><dd className="tabular-nums">{minorInr(invoice.subtotal_minor)}</dd></div>
@@ -171,7 +171,7 @@ export default async function BillingInvoicePage({ params }: { params: Promise<{
                 <tr key={p.id} className="hover:bg-[var(--surface-2)]">
                   <td className="td font-mono text-[13px]">{p.reference}</td>
                   <td className="td whitespace-nowrap text-[var(--muted)]">{fmtDateTime(p.reported_paid_at)}</td>
-                  <td className="td">{p.has_receipt&&<a href={`/api/billing/payments/${p.id}/receipt`} className="mr-3 text-sm underline">Receipt</a>}<StatusPill status={p.status} label={statusLabel(p.status)} /></td>
+                  <td className="td"><StatusPill status={p.status} label={statusLabel(p.status)} /></td>
                   <td className="td text-[var(--muted)]">{p.rejection_reason ?? "—"}</td>
                   <td className="td text-right">
                     {CANCELLABLE_PAYMENT.includes(p.status) && <CancelBillingPaymentButton paymentId={Number(p.id)} />}
