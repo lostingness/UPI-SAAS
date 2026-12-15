@@ -89,13 +89,13 @@ async function AdminOrderBody({ orderNo, adminId, ip }: { orderNo: string; admin
       </div>
       <div className="space-y-4">
         <div className="card p-5">
-          <h2 className="card-title">Manual payment override</h2>
-          <div className="mt-4"><ManualOverrideForm orderNo={order.order_no} amount={String(order.amount)} /></div>
+          <h2 className="card-title">Payment evidence review</h2>
+          <div className="mt-4"><ManualOverrideForm orderNo={order.order_no} amount={String(order.payable_amount ?? order.amount)} /></div>
         </div>
         <div className="card p-5">
           <h2 className="card-title">Admin notes</h2>
           <p className="mt-3 text-xs leading-relaxed text-[var(--muted)]">
-            This view is read-only except for the audited override above. UTR approve/reject is the merchant&apos;s job —
+            This view is read-only except for the audited verification request above. For UTR review,
             see the order in the merchant&apos;s own dashboard. Viewing this order wrote an <code className="kbd">order_viewed</code> audit entry.
           </p>
         </div>

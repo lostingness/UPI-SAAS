@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 const NEXT_STEPS: [string, string][] = [
   ["Share the link", "Send the payment link or QR to your customer — any UPI app can pay it."],
   ["Customer pays", "They pay on the hosted checkout page with GPay, PhonePe, Paytm or BHIM."],
-  ["Provider verifies", "The order is marked paid only when the provider confirms it, or when you approve a submitted UTR."],
+  ["Provider verifies", "The order is marked paid only when the provider confirms it, after a server-side check."],
 ];
 
 export default async function NewOrderPage() {

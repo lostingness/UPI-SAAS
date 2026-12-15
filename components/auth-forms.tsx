@@ -92,6 +92,7 @@ export function LoginForm() {
         <FieldError errors={form.errors} name="email" />
       </div>
       <div>
+        <a href="/forgot-password" className="float-right text-sm underline">Forgot password?</a>
         <PasswordField id="f-password" label="Password" value={password}
           onChange={(e) => setPassword(e.target.value)}
           autoComplete="current-password" placeholder="••••••••" />

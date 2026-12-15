@@ -2,7 +2,7 @@
 // All values read from env with the same defaults/clamps as the Laravel source.
 export const gatewayConfig = {
   appName: process.env.APP_NAME ?? "UPI Gateway",
-  appUrl: process.env.APP_URL ?? "http://localhost:3000",
+  appUrl: (process.env.VERCEL_ENV==="production" && process.env.VERCEL_PROJECT_PRODUCTION_URL ? "https://"+process.env.VERCEL_PROJECT_PRODUCTION_URL : process.env.APP_URL || "http://localhost:3000").replace(/\/$/,""),
   appEnv: process.env.NODE_ENV ?? "development",
   timezone: "Asia/Kolkata",
   allowRegistration: process.env.ALLOW_REGISTRATION === "true",
@@ -18,7 +18,6 @@ export const gatewayConfig = {
   evidenceMaxAgeSeconds: Math.max(60, num(process.env.GATEWAY_EVIDENCE_MAX_AGE_SECONDS, 86400)),
   evidenceClockSkewSeconds: Math.max(0, num(process.env.GATEWAY_EVIDENCE_CLOCK_SKEW_SECONDS, 300)),
   providerTimezone: process.env.GATEWAY_PROVIDER_TIMEZONE ?? "Asia/Kolkata",
-  paytmStatusUrl: process.env.PAYTM_STATUS_URL ?? "https://securegw.paytm.in/merchant-status/getTxnStatus",
   enablePaytmBusiness: process.env.GATEWAY_ENABLE_PAYTM_BUSINESS !== "false",
   paytmPgSandboxUrl: process.env.PAYTM_PG_SANDBOX_URL ?? "https://securestage.paytmpayments.com",
   paytmPgProductionUrl: process.env.PAYTM_PG_PRODUCTION_URL ?? "https://secure.paytmpayments.com",

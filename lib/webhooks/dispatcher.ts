@@ -13,30 +13,38 @@ import { gatewayConfig } from "../config/gateway";
 import { sendOutboxEvent } from "./send";
 import crypto from "node:crypto";
 
-export async function dispatchDue(): Promise<{ claimed: number; delivered: number; failed: number }> {
+export async function dispatchDue(
+  eventId: string | null = null,
+): Promise<{ claimed: number; delivered: number; failed: number }> {
   const sql = getSql();
   const due = await sql`
     SELECT id, event_id FROM webhook_outbox
-    WHERE status IN ('pending', 'queued', 'failed') AND delivered_at IS NULL
+    WHERE (${eventId}::uuid IS NULL OR event_id=${eventId}) AND status IN ('pending', 'queued', 'failed') AND delivered_at IS NULL
       AND (available_at IS NULL OR available_at <= NOW())
       AND (claim_token IS NULL OR claimed_at IS NULL OR claimed_at <= NOW() - (${gatewayConfig.claimSeconds} * INTERVAL '1 second'))
     ORDER BY available_at NULLS FIRST, id ASC
     LIMIT ${gatewayConfig.outboxBatchSize}`;
-  let claimed = 0, delivered = 0, failed = 0;
+  let claimed = 0,
+    delivered = 0,
+    failed = 0;
   for (const row of due as { id: number; event_id: string }[]) {
     const token = crypto.randomUUID();
     const claimedRows = await sql`
       UPDATE webhook_outbox SET claim_token = ${token}, claimed_at = NOW(),
         available_at = NOW() + (${gatewayConfig.claimSeconds} * INTERVAL '1 second'),
         dispatch_attempts = dispatch_attempts + 1, status = 'queued', queued_at = NOW(), updated_at = NOW()
-      WHERE id = ${row.id} AND (claim_token IS NULL OR claimed_at IS NULL OR claimed_at <= NOW() - (${gatewayConfig.claimSeconds} * INTERVAL '1 second'))
+      WHERE id = ${row.id} AND status IN ('pending','queued','failed') AND delivered_at IS NULL
+        AND (available_at IS NULL OR available_at<=NOW()) AND (claim_token IS NULL OR claimed_at IS NULL OR claimed_at <= NOW() - (${gatewayConfig.claimSeconds} * INTERVAL '1 second'))
       RETURNING id`;
     if ((claimedRows as unknown[]).length === 0) continue;
     claimed++;
     try {
       const res = await sendOutboxEvent(row.event_id);
-      if (res.delivered) delivered++; else failed++;
-    } catch { failed++; }
+      if (res.delivered) delivered++;
+      else failed++;
+    } catch {
+      failed++;
+    }
   }
   return { claimed, delivered, failed };
 }

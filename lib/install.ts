@@ -32,6 +32,6 @@ export async function isInstalled(): Promise<boolean> {
     return Boolean(admin);
   } catch (e) {
     if (e instanceof DatabaseNotConfigured) throw e;
-    return false; // e.g. tables do not exist yet → not installed
+    throw new DatabaseNotConfigured();
   }
 }

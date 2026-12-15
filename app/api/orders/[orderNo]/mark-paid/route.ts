@@ -1,8 +1,10 @@
-import { ok } from "@/lib/http";
-export const dynamic = "force-dynamic";
-// Deliberately disabled by design (source: OrderController::markPaid).
-// Merchant-side manual payment confirmation is disabled. Use provider
-// verification or administrator review.
+import { json, handleError } from "@/lib/http";
+import { requireMerchant } from "@/lib/auth";
 export async function POST() {
-  return ok({ message: "Merchant-side manual payment confirmation is disabled. Use provider verification or administrator review." }, 422);
+  try {
+    await requireMerchant();
+    return json({ message: "Manual payment confirmation disabled" }, 422);
+  } catch (e) {
+    return handleError(e);
+  }
 }

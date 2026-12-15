@@ -1,3 +1,4 @@
+import {MerchantAdminForm} from "@/components/merchant-admin";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminShell } from "@/components/admin-shell";
@@ -94,7 +95,7 @@ async function DetailBody({ merchantId }: { merchantId: string }) {
             Approving a new merchant starts a 14-day trial when a trial-eligible plan exists.
             Grandfathered merchants with existing orders are never forced into awaiting payment.
           </p>
-          <ApprovalButtons merchantId={id} current={approval} />
+          <ApprovalButtons merchantId={id} current={approval} /><MerchantAdminForm id={id}/>
         </div>
       </div>
 

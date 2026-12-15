@@ -154,7 +154,7 @@ describe("GAP 2 — merchant-scoped reads", () => {
   it("order detail works for the owning merchant", async () => {
     const { fn } = fakeSql((sqlText) => {
       if (sqlText.includes("FROM webhook_logs")) return [];
-      if (sqlText.includes("FROM payment_accounts WHERE id")) return [{ id: 3, user_id: 7, label: "Main UPI", provider: "manual", upi_id: "shop@okhdfc", payee_name: "Seven" }];
+      if (sqlText.includes("FROM payment_accounts WHERE id")) return [{ id: 3, user_id: 7, label: "Main UPI", provider: "manual", upi_id: "shop@invalid", payee_name: "Seven" }];
       if (sqlText.includes("FROM orders WHERE order_no")) return [baseOrder({ payment_account_id: 3 })];
       if (sqlText.includes("FROM users WHERE id")) return [{ name: "Merchant Seven", business_name: "Seven Store" }];
       return [];

@@ -1,38 +1,56 @@
-// Applies db/migrations/*.sql in order against DATABASE_URL (Neon).
-// Records applied versions in schema_migrations; skips recorded ones.
-// Usage: DATABASE_URL=... npm run migrate   (or put DATABASE_URL in .env.local)
-import { readFileSync, readdirSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { neon } from "@neondatabase/serverless";
-
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const dir = join(root, "db", "migrations");
-
-async function main() {
-  const url = process.env.DATABASE_URL;
-  if (!url) { console.error("DATABASE_URL is not set."); process.exit(1); }
-  const sql = neon(url);
-  await sql`CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(255) PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
-  const applied = new Set((await sql`SELECT version FROM schema_migrations`).map((r) => (r as { version: string }).version));
-  const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
-  for (const f of files) {
-    if (applied.has(f)) { console.log(`skip ${f} (already applied)`); continue; }
-    const text = readFileSync(join(dir, f), "utf8");
-    // Neon HTTP driver: run the whole file as one query where possible; split
-    // on statement boundaries only if the driver rejects multi-statement SQL.
-    try {
-      await sql.query(text, []);
-    } catch (e) {
-      // Fallback: split on semicolons at line ends.
-      for (const stmt of text.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) {
-        await sql.query(stmt, []);
-      }
-      void e;
+import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { database } from "../lib/db";
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+async function migrate() {
+  if (
+    process.argv.includes("--production-only") &&
+    process.env.VERCEL_ENV !== "production"
+  )
+    return;
+  const db = database();
+  const c = await db.connect();
+  let file = "schema";
+  try {
+    await c.query("BEGIN");
+    await c.query("SET LOCAL lock_timeout = '15s'");
+    await c.query(
+      "SELECT pg_advisory_xact_lock(hashtext('upi_saas:migrations'))",
+    );
+    await c.query("CREATE SCHEMA IF NOT EXISTS upi_saas");
+    await c.query("SET LOCAL search_path TO upi_saas");
+    await c.query(
+      "CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())",
+    );
+    for (file of readdirSync("db/migrations")
+      .filter((f) => f.endsWith(".sql"))
+      .sort()) {
+      if (
+        (
+          await c.query("SELECT 1 FROM schema_migrations WHERE version=$1", [
+            file,
+          ])
+        ).rowCount
+      )
+        continue;
+      await c.query(readFileSync("db/migrations/" + file, "utf8"));
+      await c.query("INSERT INTO schema_migrations(version) VALUES($1)", [
+        file,
+      ]);
+      console.log("Applied", file);
     }
-    await sql`INSERT INTO schema_migrations (version) VALUES (${f}) ON CONFLICT DO NOTHING`;
-    console.log(`applied ${f}`);
+    await c.query("SELECT id FROM users LIMIT 0");
+    await c.query("COMMIT");
+    console.log("PostgreSQL schema upi_saas ready");
+  } catch (e) {
+    await c.query("ROLLBACK");
+    console.error("Migration rolled back", file, (e as { code?: string }).code);
+    process.exitCode = 1;
+  } finally {
+    c.release();
+    await db.end();
   }
-  console.log("migrations done");
 }
-main().catch((e) => { console.error(e); process.exit(1); });
+migrate().catch(() => {
+  console.error("Database connection failed");
+  process.exitCode = 1;
+});

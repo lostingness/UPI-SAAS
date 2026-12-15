@@ -84,21 +84,8 @@ export function requireUser(user: SessionUser | null, next: string): SessionUser
 }
 
 // ------------------------------------------------------- internal API fetch
-// Server-side fetch to the app's own session-authenticated API routes.
-// The session cookie is forwarded from the incoming request; the base URL
-// is derived from the request host so it works on any port/domain (and
-// falls back to APP_URL when no request scope exists, e.g. build time).
-async function apiBase(): Promise<string> {
-  try {
-    const h = await headers();
-    const host = h.get("host");
-    if (host) {
-      const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");
-      return `${proto}://${host}`;
-    }
-  } catch { /* no request scope — fall through to APP_URL */ }
-  return gatewayConfig.appUrl.replace(/\/$/, "");
-}
+// Never forward session cookies to a client-controlled Host header.
+async function apiBase() { return new URL(gatewayConfig.appUrl).origin; }
 
 // Round 5 skeleton fix: every server-side self-fetch gets a hard 8 s
 // timeout. Before this, fetch() had no signal at all — if an internal API

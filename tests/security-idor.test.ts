@@ -122,8 +122,8 @@ function buildDb(): FakeDb {
       user({ id: 9, name: "Disabled", email: "d@example.com", is_active: false, api_key: "key_dddd", sandbox_api_key: "test_key_dddd", api_secret: encryptText(SEC_D_LIVE), sandbox_api_secret: encryptText("test-sec-dddd-000000000000000000000000") }),
     ],
     accounts: [
-      { id: 3, user_id: 7, label: "Main UPI", provider: "manual", upi_id: "seven@okhdfc", payee_name: "Seven", is_active: true, is_default: true, daily_limit: null, created_at: iso(now - 86400 * 1000), credentials: null },
-      { id: 5, user_id: 8, label: "Eight UPI", provider: "manual", upi_id: "eight@okhdfc", payee_name: "Eight", is_active: true, is_default: true, daily_limit: null, created_at: iso(now - 86400 * 1000), credentials: null },
+      { id: 3, user_id: 7, label: "Main UPI", provider: "manual", upi_id: "seven@invalid", payee_name: "Seven", is_active: true, is_default: true, daily_limit: null, created_at: iso(now - 86400 * 1000), credentials: null },
+      { id: 5, user_id: 8, label: "Eight UPI", provider: "manual", upi_id: "eight@invalid", payee_name: "Eight", is_active: true, is_default: true, daily_limit: null, created_at: iso(now - 86400 * 1000), credentials: null },
     ],
     notifications: [
       { id: 1, user_id: 7, order_id: 1, order_no: "ORDAAAAAAAAAAAAAAA", type: "payment_received", title: "Payment received", body: "", amount: "100.00", is_read: false, read_at: null, created_at: iso(now) },
@@ -190,6 +190,7 @@ function installFake(db: FakeDb) {
     }
     if (has("INSERT INTO webhook_outbox")) return [{ id: 1, event_id: "e1", order_id: 1, sequence: 1, transition_key: "k", event: "order.paid", environment: "live", status: "pending" }];
     if (has("INSERT INTO upi_notifications")) return [{ id: 99, user_id: Number(values[0]), order_id: Number(values[1]), order_no: String(values[2]), type: String(values[3]), title: String(values[4]), body: String(values[5]), amount: values[6] as string | null, is_read: false, read_at: null, created_at: iso(Date.now()) }];
+    if (has("SELECT * FROM payment_accounts WHERE id") && !has("AND user_id") || has("verification_token =")) return [];
     if (has("INSERT INTO admin_audit_logs")) return [];
     if (has("UPDATE upi_amount_allocations SET status = 'released'")) return [];
     // --- order reads ---
@@ -352,8 +353,8 @@ describe("Group 2 — status / verify / recheck ownership", () => {
     await asUser(7);
     const res = await markPaid();
     expect(res.status).toBe(422);
-    const body = await res.json() as { data: { message: string } };
-    expect(body.data.message).toMatch(/disabled/i);
+    const body = await res.json() as {message:string};
+    expect(body.message).toMatch(/disabled/i);
     expect(db.orders.find((o) => o.id === 1)?.status).toBe("pending");
   });
   it("provider evidence is rejected on environment mismatch (disabled/sandbox account cannot mark paid)", () => {
@@ -383,12 +384,13 @@ describe("Group 3 — approve / reject UTR ownership", () => {
     expect(res.status).toBe(404);
     expect(db.orders.find((o) => o.id === 2)).toMatchObject({ status: "review", customer_utr: "123456789012", utr_attempts: 1 });
   });
-  it("A approving their own review order → 200 paid, UTR recorded", async () => {
+  it("A matching reference remains in review without provider confirmation", async () => {
     const db = installFake(buildDb());
     await asUser(7);
     const res = await approveUtr(postReq("http://localhost:3000/api/orders/ORDREVIEWAAAAAAAA/approve-utr", { bank_utr: "123456789012", received_amount: 100 }), paramsFor("ORDREVIEWAAAAAAAA"));
-    expect(res.status).toBe(200);
-    expect(db.orders.find((o) => o.id === 2)).toMatchObject({ status: "paid", utr: "123456789012" });
+    expect(res.status).toBe(409);
+    expect(db.orders.find(o=>o.id===2)?.status).toBe("review");
+    expect(db.queries.some(q=>q.includes("INSERT INTO upi_notifications"))).toBe(false);
   });
   it("B rejecting A's review order → 404, order unchanged", async () => {
     const db = installFake(buildDb());
@@ -442,7 +444,7 @@ describe("Group 5 — account delete / toggle isolation", () => {
   it("A deleting their own account with no orders → 200 and the row is gone", async () => {
     const db = installFake(buildDb());
     // Give A an order-free account to delete.
-    db.accounts.push({ id: 9, user_id: 7, label: "Spare", provider: "manual", upi_id: "spare@okhdfc", payee_name: "Seven", is_active: true, is_default: false, daily_limit: null, created_at: iso(now), credentials: null });
+    db.accounts.push({ id: 9, user_id: 7, label: "Spare", provider: "manual", upi_id: "spare@invalid", payee_name: "Seven", is_active: true, is_default: false, daily_limit: null, created_at: iso(now), credentials: null });
     await asUser(7);
     const res = await deleteAccount(new Request("http://localhost:3000/api/accounts/9", { method: "DELETE" }), idParamsFor("9"));
     expect(res.status).toBe(200);
@@ -569,14 +571,13 @@ describe("Group 9 — admin override narrowing (G2) + sandbox simulate (L2)", ()
     expect(adminOverrideAllowed(baseOrder({ status: "paid" }))).toMatch(/already paid/);
     expect(adminOverrideAllowed(baseOrder({ status: "review", environment: "sandbox" }))).toMatch(/Only live/);
   });
-  it("G2: an admin override on a review order pays it and notifies (route-level, confirmed admin)", async () => {
+  it("G2: admin review cannot replace provider confirmation (route-level, confirmed admin)", async () => {
     const db = installFake(buildDb());
     await asUser(1, "admin", Math.floor(Date.now() / 1000));
     const res = await manualOverride(postReq("http://localhost:3000/api/admin/orders/ORDREVIEWAAAAAAAA/manual-payment-override", { amount: 100, verification_reference: "REF123456", reason: "confirmed against the bank statement today" }), paramsFor("ORDREVIEWAAAAAAAA"));
-    expect(res.status).toBe(200);
-    expect(db.orders.find((o) => o.id === 2)).toMatchObject({ status: "paid", verified_by: "admin_override" });
-    // G11: the override fired a merchant notification (payment_received).
-    expect(db.queries.some((q) => q.includes("INSERT INTO upi_notifications"))).toBe(true);
+    expect(res.status).toBe(409);
+    expect(db.orders.find(o=>o.id===2)?.status).toBe("review");
+    expect(db.queries.some(q=>q.includes("INSERT INTO upi_notifications"))).toBe(false);
   });
   it("G2: an admin override on a PENDING order is refused (422, order unchanged)", async () => {
     const db = installFake(buildDb());
@@ -590,12 +591,12 @@ describe("Group 9 — admin override narrowing (G2) + sandbox simulate (L2)", ()
     expect(status).toBe(409);
     expect(body.message).toMatch(/already in use/);
   });
-  it("L2: sandbox simulate by the owning merchant's session → 200 paid", async () => {
+  it("L2: sandbox simulation cannot create a paid order", async () => {
     const db = installFake(buildDb());
     await asUser(7);
     const res = await simulate(postReq("http://localhost:3000/api/sandbox/pay/TSTAAAAAAAAAAAAAAA/simulate", { outcome: "success" }), paramsFor("TSTAAAAAAAAAAAAAAA"));
-    expect(res.status).toBe(200);
-    expect(db.orders.find((o) => o.id === 4)?.status).toBe("paid");
+    expect(res.status).toBe(422);
+    expect(db.orders.find(o=>o.id===4)?.status).toBe("pending");
   });
   it("L2: B's session simulating A's sandbox order → 401, order unchanged", async () => {
     const db = installFake(buildDb());

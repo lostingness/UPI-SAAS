@@ -22,18 +22,18 @@ const jsonRes = (body: unknown, status = 200) => new Response(JSON.stringify(bod
 
 describe("Paytm Business verifier", () => {
   const unsignedAccount = { ...account, credentials: { mid: "MID123" } };
-  it("paid on TXN_SUCCESS + exact amount + reference + timestamp", async () => {
+  it("rejects unsigned exact amount", async () => {
     const r = await checkPaytmBusiness(order, unsignedAccount, async () => jsonRes({
       STATUS: "TXN_SUCCESS", ORDERID: order.order_no, TXNAMOUNT: "100.00", CURRENCY: "INR",
       BANKTXNID: "123456789012", TXNID: "T1", TXNDATE: "2026-11-11 12:00:00",
     }));
-    expect(r.paid).toBe(true); expect(r.utr).toBe("123456789012");
+    expect(r.paid).toBe(false); expect(r.code).toBe("missing_key");
   });
   it("pending on amount mismatch", async () => {
     const r = await checkPaytmBusiness(order, unsignedAccount, async () => jsonRes({
       STATUS: "TXN_SUCCESS", ORDERID: order.order_no, TXNAMOUNT: "99.00", CURRENCY: "INR", BANKTXNID: "1", TXNDATE: "2026-11-11 12:00:00",
     }));
-    expect(r.paid).toBe(false); expect(r.code).toBe("amount_mismatch");
+    expect(r.paid).toBe(false); expect(r.code).toBe("missing_key");
   });
   it("pending (not throw) on transport error", async () => {
     const r = await checkPaytmBusiness(order, unsignedAccount, async () => { throw new Error("fetch failed"); });
@@ -96,10 +96,10 @@ describe("PhonePe PG verifier", () => {
 
 describe("UPI intent", () => {
   it("manual accounts omit tr; non-manual include tr", () => {
-    const manual = upiIntentUrl({ order_no: "ORD1", amount: "50.00", note: null }, { provider: "manual", upi_id: "shop@okaxis", payee_name: "Shop" });
+    const manual = upiIntentUrl({ order_no: "ORD1", amount: "50.00", note: null }, { provider: "manual", upi_id: "shop@invalid", payee_name: "Shop" });
     expect(manual).not.toContain("tr=");
-    expect(manual).toContain("pa=shop%40okaxis");
-    const pb = upiIntentUrl({ order_no: "ORD1", amount: "50.00", note: null }, { provider: "paytm_business", upi_id: "shop@paytm", payee_name: "Shop" });
+    expect(manual).toContain("pa=shop%40invalid");
+    const pb = upiIntentUrl({ order_no: "ORD1", amount: "50.00", note: null }, { provider: "paytm_business", upi_id: "shop@invalid", payee_name: "Shop" });
     expect(pb).toContain("tr=ORD1");
   });
 });

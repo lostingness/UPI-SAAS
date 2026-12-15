@@ -19,6 +19,7 @@ export default async function BillingPage() {
     );
   }
   const sql = getSql();
+  const notices=await sql`SELECT id,message FROM merchant_notifications WHERE merchant_user_id=${user.id} ORDER BY id DESC LIMIT 10`;
   const entitlement = await getMerchantEntitlement(sql, { id: user.id, role: user.role, is_active: user.isActive });
   let invoices: InvoiceRow[] | null = null;
   if (entitlement.installed) {
@@ -41,6 +42,7 @@ export default async function BillingPage() {
       user={user} active="/billing" title="Billing" subtitle="Your subscription invoices."
       actions={<Link href="/subscription" className="btn btn-secondary">View plans</Link>}
     >
+      {notices.map(n=><p className="card mb-3 p-4 text-sm" key={n.id}>{n.message}</p>)}
       {invoices.length === 0 ? (
         <div className="card">
           <EmptyState title="No invoices yet" hint="When you choose a plan on the subscription page, its invoice will appear here.">

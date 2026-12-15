@@ -27,7 +27,7 @@ import { originalExpiryDeadline, payableAmountFor } from "./types";
 import type { VerificationResult } from "../verifiers/verification-result";
 import { scrubProviderResponse } from "../verifiers/verification-result";
 import { recordOutboxEvent } from "../webhooks/outbox";
-import { getSql } from "../db";
+import { getSql,transaction } from "../db";
 import { ApiError, isUniqueViolation } from "../errors";
 import { releaseAllocation } from "./allocations";
 import { notifyOrderEvent } from "../notifications";
@@ -41,14 +41,14 @@ import { settleSubscriptionCheckout } from "../saas";
  * park as requires_review for admin reconciliation. */
 async function settleSaasCheckoutBestEffort(sql: ReturnType<typeof getSql>, order: OrderRow): Promise<void> {
   try {
-    const result = await settleSubscriptionCheckout(sql, {
+    const result = await transaction(async () => settleSubscriptionCheckout(sql, {
       id: Number(order.id), user_id: Number(order.user_id), status: order.status,
       environment: order.environment, verified_by: order.verified_by,
       amount: order.amount, utr: order.utr, provider_txn_id: order.provider_txn_id,
       paid_at: order.paid_at, order_no: order.order_no,
       subscription_invoice_id: order.subscription_invoice_id == null
         ? null : Number(order.subscription_invoice_id),
-    });
+    }));
     if (result.status === "requires_review") {
       console.error(`[markPaid] subscription checkout for order ${order.id} requires review: ${result.reason}`);
     }
@@ -65,6 +65,7 @@ export interface EvidenceContext {
 }
 
 export function validateVerificationEvidence(order: OrderRow, v: VerificationResult, ctx: EvidenceContext, now = new Date()): string | null {
+  if (!v.paid) return "Payment has not been confirmed";
   const providers = ["paytm_business", "paytm_pg", "phonepe_pg"];
   if (!v.provider || !providers.includes(v.provider)) return "Invalid provider";
   if (v.provider !== ctx.accountProvider) return "Provider does not match payment account";
@@ -149,7 +150,10 @@ export async function markPaidInDb(order: OrderRow, v: VerificationResult, ctx: 
       verification_started_at = NULL, verification_node_id = NULL,
       verification_node_instance_id = NULL, verification_process_identity = NULL,
       updated_at = NOW()
-    WHERE id = ${order.id} AND status IN ('pending', 'expired') RETURNING id`;
+    WHERE id = ${order.id} AND status IN ('pending', 'expired', 'review')
+        AND environment='live' AND payment_account_id=${ctx.accountId}
+        AND (${order.verification_token ?? null}::text IS NULL OR verification_token = ${order.verification_token ?? null})
+      RETURNING id`;
   } catch (e) {
     // G4: the orders.utr unique index is the backstop for the clash check
     // above (existingUtrUsed) — a lost race surfaces as 23505.

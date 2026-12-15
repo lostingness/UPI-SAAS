@@ -18,15 +18,14 @@ export default async function SandboxPage() {
           <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-[var(--muted)]">
             <li>Use your sandbox API credentials (<code className="kbd">test_key_…</code> from <Link href="/settings" className="font-medium text-brand-600 dark:text-brand-400">Settings</Link>) to create an order with <code className="kbd">POST /api/v1/orders</code>.</li>
             <li>The order number starts with <code className="kbd">TST</code> and its payment URL is <code className="kbd">/sandbox/pay/TST…</code>.</li>
-            <li>Open that URL and pick one of the six outcomes: success, failure, pending, expiry, timeout, invalid reference.</li>
+            <li>Open that URL and pick one of the five non-payment outcomes: failure, pending, expiry, timeout, invalid reference.</li>
             <li>Webhooks fire to your <span className="font-medium text-[var(--text)]">sandbox</span> webhook URL (must differ from the live URL) so you can test your receiver end to end.</li>
           </ol>
         </div>
         <div className="card p-6">
-          <h2 className="card-title">The six outcomes</h2>
+          <h2 className="card-title">The five non-payment outcomes</h2>
           <dl className="mt-4 space-y-3 text-sm">
             {[
-              ["success", "Order becomes paid; order.paid webhook fires."],
               ["failed", "Order becomes failed."],
               ["pending", "Nothing changes — stays pending."],
               ["expired", "Order becomes expired."],

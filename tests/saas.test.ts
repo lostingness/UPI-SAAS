@@ -115,20 +115,11 @@ describe("pure helpers", () => {
 
 describe("missing schema (pre-migration-019) degradation", () => {
   const sql = fakeSql(() => { throw missingSchemaError(); });
-  it("entitlement fails open to legacy_grandfathered", async () => {
-    const ent = await getMerchantEntitlement(sql, { id: 7, role: "merchant", is_active: true });
-    expect(ent.installed).toBe(false);
-    expect(ent.status).toBe("legacy_grandfathered");
-    expect(ent.planName).toBe("Full access");
-    expect(ent.usage).toEqual({ monthlyOrders: 0, activeAccounts: 0 });
-  });
-  it("admin entitlement fails open to active", async () => {
-    const ent = await getMerchantEntitlement(sql, { id: 1, role: "admin", is_active: true });
-    expect(ent.installed).toBe(false);
-    expect(ent.status).toBe("active");
-  });
-  it("order gate fails open and usage recording never throws", async () => {
-    await expect(assertCanCreateOrderSaas(sql, { id: 7 })).resolves.toBeUndefined();
+  it("denies privileged writes and entitlement checks without billing tables", async () => {
+    for (const role of ["merchant","admin"]) {
+      await expect(getMerchantEntitlement(sql, { id: 7, role, is_active:true })).rejects.toMatchObject({status:503});
+    }
+    await expect(assertCanCreateOrderSaas(sql, { id: 7 })).rejects.toMatchObject({status:503});
     await expect(recordOrderUsageSaas(sql, 7, 42)).resolves.toBeUndefined();
   });
   it("catalogue throws named 503", async () => {

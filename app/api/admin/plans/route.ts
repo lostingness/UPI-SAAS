@@ -1,3 +1,4 @@
+import { transaction } from "@/lib/db";
 import { requireAdminConfirmed } from "@/lib/auth";
 import { auditLog } from "@/lib/audit";
 import { parseBody } from "@/lib/validate";
@@ -16,7 +17,9 @@ export async function GET() {
     const sql = getSql();
     const plans = await getPlanCatalogue(sql, { includeInactive: true });
     return ok({ plans });
-  } catch (e) { return handleError(e); }
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
 // POST /api/admin/plans — create a plan (monthly/yearly prices in minor
@@ -25,10 +28,20 @@ export async function POST(req: Request) {
   try {
     const admin = await requireAdminConfirmed();
     const data = parseBody(planSchema, await readJson(req));
-    const sql = getSql();
-    const plan = await savePlan(sql, data);
-    await auditLog(sql, admin.id, "saas_plan_created", "plan", Number(plan.id),
-      { name: plan.name, slug: plan.slug }, getClientIp(req));
-    return ok({ plan }, 201);
-  } catch (e) { return handleError(e); }
+    return await transaction(async (sql) => {
+      const plan = await savePlan(sql, data);
+      await auditLog(
+        sql,
+        admin.id,
+        "saas_plan_created",
+        "plan",
+        Number(plan.id),
+        { name: plan.name, slug: plan.slug },
+        getClientIp(req),
+      );
+      return ok({ plan }, 201);
+    });
+  } catch (e) {
+    return handleError(e);
+  }
 }

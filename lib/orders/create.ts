@@ -141,16 +141,20 @@ export interface CreateOrderInput {
   qrMethod?: "unique" | "normal";
 }
 
+import { transaction } from "../db";
 export async function createOrder(input: CreateOrderInput) {
+  return transaction(async sql=>{
+    await sql`SELECT id FROM users WHERE id=${input.userId} FOR UPDATE`;
+    return insertOrder(input);
+  });
+}
+async function insertOrder(input:CreateOrderInput) {
   const sql = getSql();
   const orderNo = newOrderNo(input.environment);
   const clientOrderId = input.clientOrderId ?? orderNo;
   let account: AccountRow | null = null;
   if (input.environment === "live") {
-    // SaaS entitlement gate (live only; sandbox never gated). Fail-open
-    // when migration 019 is not applied or billing reads hiccup — only a
-    // definite blocked status / exhausted quota throws 403. Admins are
-    // exempt inside (role resolved from the user row).
+    // Require a positive entitlement decision before allocating a live order.
     await assertCanCreateOrderSaas(sql, { id: input.userId });
     const merchant = first<Row>(await sql`SELECT rotation_mode FROM users WHERE id = ${input.userId}`);
     account = await resolveAccount(sql, input.userId, input.amount, input.paymentAccountId ?? null, (merchant?.rotation_mode as string) ?? "random");

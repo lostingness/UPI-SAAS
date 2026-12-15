@@ -1,3 +1,4 @@
+import { transaction } from "@/lib/db";
 import { requireAdminConfirmed } from "@/lib/auth";
 import { auditLog } from "@/lib/audit";
 import { parseBody } from "@/lib/validate";
@@ -16,7 +17,9 @@ export async function GET() {
     const sql = getSql();
     const settings = await getBillingSettings(sql);
     return ok({ settings });
-  } catch (e) { return handleError(e); }
+  } catch (e) {
+    return handleError(e);
+  }
 }
 
 // POST /api/admin/billing/settings — save billing settings. Invoice
@@ -26,12 +29,22 @@ export async function POST(req: Request) {
   try {
     const admin = await requireAdminConfirmed();
     const data = parseBody(billingSettingsSchema, await readJson(req));
-    const sql = getSql();
-    const settings = await saveBillingSettings(sql, data);
-    // Audit only the tax mode — legal address/GSTIN/contact details stay
-    // out of the audit meta.
-    await auditLog(sql, admin.id, "saas_billing_settings_saved", "billing_settings", null,
-      { tax_mode: settings.tax_mode }, getClientIp(req));
-    return ok({ settings });
-  } catch (e) { return handleError(e); }
+    return await transaction(async (sql) => {
+      const settings = await saveBillingSettings(sql, data);
+      // Audit only the tax mode — legal address/GSTIN/contact details stay
+      // out of the audit meta.
+      await auditLog(
+        sql,
+        admin.id,
+        "saas_billing_settings_saved",
+        "billing_settings",
+        null,
+        { tax_mode: settings.tax_mode },
+        getClientIp(req),
+      );
+      return ok({ settings });
+    });
+  } catch (e) {
+    return handleError(e);
+  }
 }

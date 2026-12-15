@@ -9,8 +9,8 @@ import { FieldError, FormMessage, useApiForm } from "@/components/forms";
 import { postApi } from "@/components/api";
 
 const PROVIDERS = [
-  { id: "manual", label: "Manual UPI", hint: "Personal UPI ID — customers pay you directly, UTR is reviewed by you." },
-  { id: "paytm_business", label: "Paytm for Business", hint: "Unofficial Paytm status API — verified against your Paytm merchant account." },
+  { id: "manual", label: "Manual UPI", hint: "QR and UTR collection only. A manual account cannot confirm payments automatically." },
+  { id: "paytm_business", label: "Paytm for Business", hint: "Check QR payments using the signed Paytm status API." },
   { id: "paytm_pg", label: "Paytm PG", hint: "Official hosted checkout (UPI, card, netbanking) via Paytm Payment Gateway." },
   { id: "phonepe_pg", label: "PhonePe PG", hint: "Official hosted checkout (UPI, card, netbanking) via PhonePe PG v2." },
 ] as const;
@@ -18,10 +18,10 @@ const PROVIDERS = [
 export function CreateAccountForm() {
   const router = useRouter();
   const form = useApiForm<{ id: number }>();
-  const [provider, setProvider] = useState<string>("manual");
+  const [provider, setProvider] = useState<string>("paytm_pg");
   const [v, setV] = useState({
     label: "", upi_id: "", payee_name: "", daily_limit: "",
-    mid: "", merchant_key: "", website_name: "", client_id: "", client_secret: "", client_version: "",
+    mid: "", merchant_key: "", website_name: "", webhook_username: "", webhook_password: "", client_id: "", client_secret: "", client_version: "",
     environment: "production",
   });
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -46,6 +46,9 @@ export function CreateAccountForm() {
           body.website_name = v.website_name || undefined; body.environment = v.environment;
         }
         if (provider === "phonepe_pg") {
+          if (v.webhook_username || v.webhook_password) {
+            body.webhook_username = v.webhook_username; body.webhook_password = v.webhook_password;
+          }
           body.client_id = v.client_id; body.client_secret = v.client_secret;
           body.client_version = v.client_version; body.environment = v.environment;
         }
@@ -98,9 +101,9 @@ export function CreateAccountForm() {
       )}
       {provider === "paytm_business" && (
         <div>
-          <label htmlFor="a-mkey-business" className="label">Merchant key (recommended)</label>
-          <input id="a-mkey-business" type="password" maxLength={100} autoComplete="off" placeholder="Paytm merchant key" className="input font-mono" value={v.merchant_key} onChange={set("merchant_key")} />
-          <p className="help">With the merchant key, verification uses Paytm&apos;s official signed status API. Without it, the unofficial status endpoint is used, which Paytm&apos;s bot protection blocks from many servers. Stored encrypted. Never displayed again.</p>
+          <label htmlFor="a-mkey-business" className="label">Merchant key</label>
+          <input id="a-mkey-business" required type="password" maxLength={100} autoComplete="off" placeholder="Paytm merchant key" className="input font-mono" value={v.merchant_key} onChange={set("merchant_key")} />
+          <p className="help">The encrypted key authenticates the Paytm status response.</p>
           <FieldError errors={form.errors} name="merchant_key" />
         </div>
       )}
@@ -114,7 +117,7 @@ export function CreateAccountForm() {
           </div>
           <div>
             <label htmlFor="a-website" className="label">Website name</label>
-            <input id="a-website" maxLength={40} placeholder="My store" className="input font-mono" value={v.website_name} onChange={set("website_name")} />
+            <input id="a-website" maxLength={40} placeholder="DEFAULT" className="input font-mono" value={v.website_name} onChange={set("website_name")} />
             <FieldError errors={form.errors} name="website_name" />
           </div>
         </>
@@ -136,6 +139,9 @@ export function CreateAccountForm() {
             <label htmlFor="a-client-version" className="label">Client version</label>
             <input id="a-client-version" required maxLength={10} placeholder="e.g. 1" className="input font-mono" value={v.client_version} onChange={set("client_version")} />
             <FieldError errors={form.errors} name="client_version" />
+            <label className="label mt-3">Webhook username (optional)<input className="input" autoComplete="off" value={v.webhook_username} onChange={set("webhook_username")} /></label>
+            <label className="label mt-3">Webhook password<input type="password" minLength={8} autoComplete="new-password" className="input" value={v.webhook_password} onChange={set("webhook_password")} /></label>
+            <p className="help">Use these credentials in PhonePe for /api/webhooks/inbound/phonepe.</p>
           </div>
         </>
       )}

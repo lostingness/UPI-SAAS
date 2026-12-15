@@ -91,26 +91,10 @@ export async function approveCustomerUtr(order: OrderRow, bankUtr: string, recei
   if (!submitted || !timingSafeEqual(normalizeUtr(bankUtr), submitted)) {
     throw new ApiError(422, "The bank UTR does not match the submitted UTR.");
   }
-  const sql = getSql();
-  const clash = await sql`SELECT id FROM orders WHERE user_id = ${order.user_id} AND (utr = ${submitted} OR customer_utr = ${submitted}) AND id <> ${order.id} LIMIT 1`;
-  if ((clash as unknown[]).length > 0) throw new ApiError(422, "This UTR is already used for another order.");
-  let updated;
-  try {
-    updated = await sql`
-    UPDATE orders SET status = 'paid', utr = ${submitted}, verified_by = 'utr_review',
-      paid_at = NOW(), review_note = NULL, updated_at = NOW()
-    WHERE id = ${order.id} AND status = 'review' RETURNING *`;
-  } catch (e) {
-    // G4: the orders.utr unique index is the backstop for the race above.
-    if (isUniqueViolation(e)) throw new ApiError(409, "This UTR is already used for another order.");
-    throw e;
-  }
-  const row = (updated as OrderRow[])[0];
-  if (!row) throw new ApiError(409, "Order status changed while approving the UTR");
-  // Paid: the unique amount can be reused (row kept for audit).
-  try { await releaseAllocation(sql, order.id, "paid"); } catch { /* best-effort */ }
-  await recordOutboxEvent(sql, row, "order.paid");
-  return row;
+  const { checkOrder } = await import("./check");
+  const verified = await checkOrder(order,true);
+  if (verified.status !== "paid") throw new ApiError(409,"Provider confirmation is required. This reference stays in review.");
+  return verified;
 }
 
 export async function rejectCustomerUtr(order: OrderRow, reason?: string): Promise<OrderRow> {

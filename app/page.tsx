@@ -179,10 +179,10 @@ html.dark .halden .card-glass::before{background:linear-gradient(135deg,rgba(255
 const FEATURES: [string, string][] = [
   ["Direct to your bank", "Payments go straight to your own UPI ID or PG account. The gateway never holds your funds."],
   ["Provider-verified, never trust the browser", "An order is marked paid only on an exact amount + order-ID + currency + timestamp-bound provider response — never on a UTR alone."],
-  ["Manual UPI with UTR review", "Accept payments on a personal UPI ID. Customers submit their 12-digit UTR and you approve it against your bank statement."],
+  ["Manual UPI with UTR review", "Accept payments on a personal UPI ID. Customers can submit a 12-digit UTR for bank review. Manual QR codes do not provide automatic confirmation."],
   ["Hosted PG checkout", "PhonePe PG v2 and Paytm PG with a secure hosted checkout, plus Paytm for Business status checks."],
   ["Signed webhooks", "Every paid, expired, under-review and failed transition is delivered as an HMAC-SHA256 timestamped webhook with exactly-once-ish sequencing."],
-  ["Sandbox first", "Test keys, TST… orders and a payment simulator with six outcomes — no real money, no provider calls."],
+  ["Sandbox first", "Test keys, TST… orders and a payment simulator with five non-payment outcomes — no real money, no provider calls."],
 ];
 
 const FEATURE_ICONS = [
@@ -203,8 +203,8 @@ const STEPS: [string, string][] = [
 
 const FAQS: [string, string][] = [
   ["Does the gateway hold my money?", "No. Payments go directly to your own UPI or PG account. UPI Gateway only verifies and notifies."],
-  ["How is a payment confirmed?", "Only a provider status response with the exact amount, order ID, currency and a fresh timestamp marks an order paid. A customer-submitted UTR goes to review until you approve it."],
-  ["Can I test without real money?", "Yes — sandbox credentials (test_key_…) create TST… orders you can simulate as success, failure, pending, expiry, timeout or invalid reference."],
+  ["How is a payment confirmed?", "Only a provider status response with the exact amount, order ID, currency and a fresh timestamp marks an order paid. A submitted UTR is a reference for review."],
+  ["Can I test without real money?", "Yes — sandbox credentials (test_key_…) create TST… orders you can simulate as failure, pending, expiry, timeout or invalid reference."],
   ["Which payment methods are supported?", "Any UPI app (GPay, PhonePe, Paytm, BHIM) via QR or deep link, plus hosted PhonePe and Paytm PG checkout with UPI, card and netbanking."],
   ["What do webhooks look like?", "JSON events (order.paid, order.expired, order.under_review, order.failed, order.pending, order.timeout) signed HMAC-SHA256 as t=…,v1=… with a 5-minute tolerance."],
 ];
@@ -445,11 +445,11 @@ export default async function Home() {
               <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {[
                   ["Exact-match verification", "Amount, order ID, currency and a fresh timestamp must all match the provider response."],
-                  ["UTR is never enough", "A customer-submitted UTR goes to review. Only your approval — or the provider — marks an order paid."],
+                  ["UTR is never enough", "A customer-submitted UTR goes to review. Only a verified provider response can mark an order paid."],
                   ["Signed webhooks", "HMAC-SHA256, timestamped, sequenced. Tampered or stale deliveries are rejected."],
                   ["Secrets stay encrypted", "Provider credentials are stored AES-256-GCM encrypted in your own database."],
                   ["Allowlisted redirects", "Customers return only to domains you listed. Anything else is refused."],
-                  ["Audited admin actions", "Manual overrides and lease recovery are written to the audit log with who and why."],
+                  ["Audited admin actions", "Payment reviews record the administrator, reference and reason. Provider confirmation is required."],
                 ].map(([t, b]) => (
                   <div key={t} className="card card-glass p-5">
                     <h3 className="text-base font-medium text-[var(--text)]">{t}</h3>

@@ -1,3 +1,4 @@
+import { transaction } from "@/lib/db";
 import { requireMerchant } from "@/lib/auth";
 import { getSql } from "@/lib/db";
 import { cancelBillingPayment } from "@/lib/saas";
@@ -7,12 +8,18 @@ export const dynamic = "force-dynamic";
 
 // POST /api/billing/payments/[id]/cancel — withdraw the merchant's own
 // pending payment submission. Ownership failure is the lib's 404.
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
   try {
     const user = await requireMerchant();
     const { id } = await params;
-    const sql = getSql();
-    await cancelBillingPayment(sql, user.id, parseIdParam(id));
-    return ok({ cancelled: true });
-  } catch (e) { return handleError(e); }
+    return await transaction(async (sql) => {
+      await cancelBillingPayment(sql, user.id, parseIdParam(id));
+      return ok({ cancelled: true });
+    });
+  } catch (e) {
+    return handleError(e);
+  }
 }

@@ -16,14 +16,14 @@ export function SetupWizard({ databaseConfigured, installed }: { databaseConfigu
   const form = useApiForm();
   const [checking, setChecking] = useState(false);
   const [check, setCheck] = useState<{ installed: boolean; database_configured: boolean } | null>(null);
-  const [v, setV] = useState({ name: "", email: "", password: "", password_confirmation: "" });
+  const [v, setV] = useState({ setup_token:"", name: "", email: "", password: "", password_confirmation: "" });
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV((s) => ({ ...s, [k]: e.target.value }));
 
   const runCheck = async () => {
     setChecking(true);
     const res = await getApi<{ installed: boolean; database_configured: boolean }>("/api/setup");
     setChecking(false);
-    if (res.ok && res.data) setCheck(res.data);
+    if (res.ok && res.data) setCheck({ installed: res.data.installed, database_configured:true });
     else setCheck({ installed, database_configured: false });
   };
 
@@ -82,13 +82,15 @@ export function SetupWizard({ databaseConfigured, installed }: { databaseConfigu
         >
           <FormMessage message={form.message} ok={form.ok} />
           <div>
+            <label className="label" htmlFor="s-token">Installation token</label>
+            <input id="s-token" className="input mb-3" type="password" autoComplete="off" required value={v.setup_token} onChange={set("setup_token")} />
             <label htmlFor="s-name" className="label">Name</label>
             <input id="s-name" required autoComplete="name" className="input" value={v.name} onChange={set("name")} disabled={!dbOk} />
             <FieldError errors={form.errors} name="name" />
           </div>
           <div>
             <label htmlFor="s-email" className="label">Email</label>
-            <input id="s-email" type="email" required autoComplete="email" placeholder="admin@business.com" className="input" value={v.email} onChange={set("email")} disabled={!dbOk} />
+            <input id="s-email" type="email" required autoComplete="email" placeholder="admin@example.com" className="input" value={v.email} onChange={set("email")} disabled={!dbOk} />
             <FieldError errors={form.errors} name="email" />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">

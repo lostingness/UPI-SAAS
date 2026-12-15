@@ -126,9 +126,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ or
           {isReview && !readOnly && (
             <>
               <div className="card p-5">
-                <h2 className="card-title">Approve UTR</h2>
+                <h2 className="card-title">Review UTR</h2>
                 <p className="mt-1 text-xs text-[var(--muted)]">Customer submitted UTR <span className="font-mono text-[var(--text)]">{order.customer_utr}</span> on {fmtDateTime(order.utr_submitted_at)}.</p>
-                <div className="mt-4"><ApproveUtrForm orderNo={order.order_no} amount={String(order.amount)} /></div>
+                <div className="mt-4"><ApproveUtrForm orderNo={order.order_no} amount={String(order.payable_amount ?? order.amount)} /></div>
               </div>
               <div className="card p-5">
                 <h2 className="card-title">Reject UTR</h2>

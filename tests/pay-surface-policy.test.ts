@@ -102,9 +102,9 @@ function buildDb(pwHash: string): FakeDb {
       user({ id: 9, name: "Disabled", email: "d@example.com", is_active: false, api_key: "key_dddd", sandbox_api_key: "test_key_dddd" }),
     ],
     accounts: [
-      { id: 3, user_id: 7, label: "Main UPI", provider: "manual", upi_id: "seven@okhdfc", payee_name: "Seven", is_active: true, is_default: true, daily_limit: null, created_at: iso(now - 86400 * 1000), credentials: null },
+      { id: 3, user_id: 7, label: "Main UPI", provider: "manual", upi_id: "seven@invalid", payee_name: "Seven", is_active: true, is_default: true, daily_limit: null, created_at: iso(now - 86400 * 1000), credentials: null },
       { id: 4, user_id: 7, label: "Paytm PG", provider: "paytm_pg", upi_id: null, payee_name: null, is_active: true, is_default: false, daily_limit: null, created_at: iso(now - 86400 * 1000), credentials: encryptText(JSON.stringify({ mid: "MID123", merchant_key: "1234567890123456", website_name: "DEFAULT", environment: "sandbox" })) },
-      { id: 5, user_id: 8, label: "Eight UPI", provider: "manual", upi_id: "eight@okhdfc", payee_name: "Eight", is_active: true, is_default: true, daily_limit: null, created_at: iso(now - 86400 * 1000), credentials: null },
+      { id: 5, user_id: 8, label: "Eight UPI", provider: "manual", upi_id: "eight@invalid", payee_name: "Eight", is_active: true, is_default: true, daily_limit: null, created_at: iso(now - 86400 * 1000), credentials: null },
     ],
     tokens: [],
     guards: [],
@@ -468,7 +468,7 @@ describe("Group 12 (cont.) — status is report-only without a token (H2)", () =
     expect(countForcedChecks(db)).toBe(3);
     const body = new URLSearchParams({ ...paytmReturnParams("ORDAAAAAAAAAAAAAAA"), CHECKSUMHASH: "forged" }).toString();
     const res = await payReturnPost(formPostReq("http://localhost:3000/api/pay/ORDAAAAAAAAAAAAAAA/return", body), paramsFor("ORDAAAAAAAAAAAAAAA"));
-    expect(res.status).toBe(307);
+    expect(res.status).toBe(303);
     expect(countForcedChecks(db)).toBe(3);
     // The route DID load the account to attempt verification (4th account
     // load) — which is exactly why the counter is lease-based, not
@@ -485,7 +485,7 @@ describe("Group 12 (cont.) — status is report-only without a token (H2)", () =
     expect(countForcedChecks(db)).toBe(3);
     const body = paytmReturnBody(paytmReturnParams("ORDAAAAAAAAAAAAAAA"), PAYTM_TEST_KEY);
     const res = await payReturnPost(formPostReq("http://localhost:3000/api/pay/ORDAAAAAAAAAAAAAAA/return", body), paramsFor("ORDAAAAAAAAAAAAAAA"));
-    expect(res.status).toBe(307);
+    expect(res.status).toBe(303);
     expect(countForcedChecks(db)).toBe(4); // verified gateway return: allowed outside the budget
     expect(db.orders.find((o) => o.id === 1)?.status).toBe("pending"); // fake lease never grants, so no provider call runs here
   });
@@ -499,7 +499,7 @@ describe("Group 12 (cont.) — status is report-only without a token (H2)", () =
     // Signed with the wrong merchant key: verification fails closed.
     const body = paytmReturnBody(paytmReturnParams("ORDAAAAAAAAAAAAAAA"), "0000000000000000");
     const res = await payReturnPost(formPostReq("http://localhost:3000/api/pay/ORDAAAAAAAAAAAAAAA/return", body), paramsFor("ORDAAAAAAAAAAAAAAA"));
-    expect(res.status).toBe(307);
+    expect(res.status).toBe(303);
     expect(countForcedChecks(db)).toBe(3);
     expect(db.orders.find((o) => o.id === 1)?.status).toBe("pending");
   });
@@ -513,14 +513,14 @@ describe("Group 12 (cont.) — status is report-only without a token (H2)", () =
     // Correctly signed, but ORDERID names a different order: replay fails closed.
     const body = paytmReturnBody(paytmReturnParams("ORDOTHERORDERXXXXX"), PAYTM_TEST_KEY);
     const res = await payReturnPost(formPostReq("http://localhost:3000/api/pay/ORDAAAAAAAAAAAAAAA/return", body), paramsFor("ORDAAAAAAAAAAAAAAA"));
-    expect(res.status).toBe(307);
+    expect(res.status).toBe(303);
     expect(countForcedChecks(db)).toBe(3);
     expect(db.orders.find((o) => o.id === 1)?.status).toBe("pending");
   });
   it("POST return consumes the body for signal detection without breaking the redirect", async () => {
     const db = installFake(buildDb(PW));
     const res = await payReturnPost(postReq("http://localhost:3000/api/pay/ORDAAAAAAAAAAAAAAA/return", undefined, { "Content-Type": "application/x-www-form-urlencoded" }), paramsFor("ORDAAAAAAAAAAAAAAA"));
-    expect(res.status).toBe(307);
+    expect(res.status).toBe(303);
     expect(db.orders.find((o) => o.id === 1)?.status).toBe("pending");
   });
 });
@@ -717,7 +717,9 @@ describe("Group 14 — enumeration responses are identical", () => {
 });
 
 describe("Group 13 — setup double-POST creates exactly one admin", () => {
-  const setupBody = { name: "First Admin", email: "admin@example.com", password: "correct-horse-1", password_confirmation: "correct-horse-1" };
+  const setup_token = crypto.randomUUID();
+  process.env.SETUP_TOKEN=setup_token;
+  const setupBody = { setup_token, name: "First Admin", email: "admin@example.com", password: "correct-horse-1", password_confirmation: "correct-horse-1" };
   it("sequential double-POST: one 201, one 409, exactly one admin", async () => {
     const db = installFake(buildDb(PW));
     const first = await setupPost(postReq("http://localhost:3000/api/setup", setupBody));
@@ -771,11 +773,11 @@ describe("G6 — Paytm PG response-signature verification", () => {
     expect(r.paid).toBe(false);
     expect(r.code).toBe("bad_signature");
   });
-  it("an UNSIGNED response is accepted on its other bindings but flagged _signatureVerified: false", async () => {
+  it("unsigned status cannot settle an order", async () => {
     const body = signedBody();
     const r = await checkPaytmPg(order, account, async () => jsonRes({ body }));
-    expect(r.paid).toBe(true);
-    expect((r.raw as Record<string, unknown>)._signatureVerified).toBe(false);
+    expect(r.paid).toBe(false);
+    expect(r.code).toBe("bad_signature");
   });
 });
 

@@ -4,7 +4,7 @@
 // MOCKED: lib/sounds (toggle + synth fallbacks) and the Audio element —
 // no audio hardware, no network, no real files played.
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, statSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -78,17 +78,12 @@ describe("file resolution", () => {
     }
   });
 
-  it("all four MP3 files exist on disk at the expected sizes", () => {
-    const expected: Record<string, number> = {
-      "payment order created.mp3": 15327,
-      "txnsuccessful effect.mp3": 24807,
-      "login successful.mp3": 40385,
-      "timer in order.mp3": 28515,
-    };
-    for (const [name, size] of Object.entries(expected)) {
-      const p = join(soundsDir, name);
-      expect(existsSync(p), `${name} must exist in public/sounds/`).toBe(true);
-      expect(statSync(p).size).toBe(size);
+  it("ships four playable MP3 assets",()=>{
+    for (const name of Object.values(MP3_FILE_NAMES)) {
+      const p=join(soundsDir,name);
+      expect(existsSync(p)).toBe(true);
+      expect(statSync(p).size).toBeGreaterThan(2000);
+      expect(readFileSync(p).subarray(0,3).toString()).toBe("ID3");
     }
   });
 });

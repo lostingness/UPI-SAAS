@@ -64,6 +64,8 @@ function installPayFake(order: OrderRow | null): PayFake {
   const db: PayFake = { tokens: [] };
   const fn = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join("?");
+    if (text.includes("FOR UPDATE") || text.includes("FROM subscriptions") || text.includes("FROM users WHERE id") && text.includes("approval_status")) return [];
+    if (text.includes("COUNT(*) AS c")) return [{c:0}];
     if (text.includes("CREATE TABLE") || text.includes("CREATE INDEX") || text.includes("ALTER TABLE")) return [];
     if (text.includes("DELETE FROM upi_pay_tokens")) {
       db.tokens = db.tokens.filter((t) => !(t.orderId === Number(values[0]) && t.usedAt === null));
@@ -85,7 +87,7 @@ function installPayFake(order: OrderRow | null): PayFake {
       return order && order.order_no === String(values[0]) ? [{ ...order }] : [];
     }
     if (text.includes("FROM payment_accounts WHERE id")) {
-      return [{ id: 3, user_id: 7, label: "Main UPI", provider: "manual", upi_id: "seven@okhdfc", payee_name: "Seven", is_active: true, is_default: true, daily_limit: null, credentials: null }];
+      return [{ id: 3, user_id: 7, label: "Main UPI", provider: "manual", upi_id: "seven@invalid", payee_name: "Seven", is_active: true, is_default: true, daily_limit: null, credentials: null }];
     }
     return [];
   };
@@ -198,7 +200,7 @@ describe("payer-secret helpers (lib/orders/payer-secret.ts)", () => {
 });
 
 describe("toApiArray — ?k= only in merchant-facing serializations (f)", () => {
-  const account = { provider: "manual", upi_id: "seven@okhdfc", payee_name: "Seven" };
+  const account = { provider: "manual", upi_id: "seven@invalid", payee_name: "Seven" };
   it("includePayerSecret: true + secret set → payment_url contains ?k=<secret>", () => {
     const out = toApiArray(baseOrder(), account, APP_URL, { includePayerSecret: true });
     expect(out.payment_url).toBe(`${APP_URL}/pay/ORDAAAAAAAAAAAAAAA?k=${SECRET}`);
@@ -238,6 +240,8 @@ class CreateFakeDb {
 
   sql = (async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join("?").trimStart();
+    if (text.includes("FOR UPDATE") || text.includes("FROM subscriptions") || text.includes("FROM users WHERE id") && text.includes("approval_status")) return [];
+    if (text.includes("COUNT(*) AS c")) return [{c:0}];
     this.queries.push(text);
     if (text.startsWith("CREATE TABLE") || text.startsWith("CREATE UNIQUE INDEX") || text.startsWith("CREATE INDEX")) return [];
     if (text.startsWith("ALTER TABLE")) {
@@ -246,7 +250,7 @@ class CreateFakeDb {
     }
     if (text.startsWith("SELECT rotation_mode FROM users")) return [{ rotation_mode: "random" }];
     if (text.startsWith("SELECT * FROM payment_accounts")) {
-      return [{ id: 3, user_id: 7, provider: "manual", label: "Test UPI", upi_id: "shop@okaxis", payee_name: "Shop", credentials: null, is_active: true, is_default: true, daily_limit: null }];
+      return [{ id: 3, user_id: 7, provider: "manual", label: "Test UPI", upi_id: "shop@invalid", payee_name: "Shop", credentials: null, is_active: true, is_default: true, daily_limit: null }];
     }
     if (text.startsWith("SELECT COALESCE(SUM(amount), 0) AS total FROM orders")) return [{ total: 0 }];
     if (text.startsWith("SELECT qr_method, qr_increment_paise FROM users")) return [];

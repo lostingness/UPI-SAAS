@@ -272,8 +272,10 @@ describe("verification uses payable_amount", () => {
   });
   it("Paytm Business verifier: amount == amount but != payable → pending; == payable → paid", async () => {
     const now = Date.now(); // one shared timestamp for the orderLike deadlines
-    const account = { id: 3, credentials: { mid: "MID123" }, environment: "live" };
-    const jsonRes = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+    const key=crypto.randomUUID().replaceAll("-","").slice(0,16);
+    const account={id:3,credentials:{mid:"MID123",merchant_key:key},environment:"live"};
+    const { generatePaytmChecksum }=await import("../lib/verifiers/paytm-checksum");
+    const jsonRes=(body:unknown)=>Response.json({body,head:{signature:generatePaytmChecksum(JSON.stringify(body),key)}});
     const orderLike = {
       id: 1, order_no: "ORDABCDEFGHIJKLMN", amount: "100.00", payable_amount: "100.01",
       payment_account_id: 3,
@@ -282,8 +284,8 @@ describe("verification uses payable_amount", () => {
       created_at: new Date(now - 60 * 1000).toISOString(),
     };
     const body = (amt: string) => ({
-      STATUS: "TXN_SUCCESS", ORDERID: orderLike.order_no, TXNAMOUNT: amt, CURRENCY: "INR",
-      BANKTXNID: "123456789012", TXNID: "T1", TXNDATE: "2026-11-11 12:00:00",
+      resultInfo:{resultStatus:"TXN_SUCCESS"},orderId:orderLike.order_no,txnAmount:amt,currency:"INR",
+      bankTxnId:"123456789012",txnId:"T1",txnDate:"2026-11-11 12:00:00",
     });
     const wrong = await checkPaytmBusiness(orderLike, account, async () => jsonRes(body("100.00")));
     expect(wrong.paid).toBe(false);
@@ -295,12 +297,12 @@ describe("verification uses payable_amount", () => {
 
 describe("intent and API shape carry payable_amount", () => {
   it("upi intent encodes am = payable_amount; falls back to amount when unset", () => {
-    const account = { provider: "paytm_business", upi_id: "shop@paytm", payee_name: "Shop" };
+    const account = { provider: "paytm_business", upi_id: "shop@invalid", payee_name: "Shop" };
     expect(upiIntentUrl(baseOrder(), account)).toContain("am=500.01");
     expect(upiIntentUrl(baseOrder({ payable_amount: null }), account)).toContain("am=500.00");
   });
   it("toApiArray includes payable_amount and qr_method", () => {
-    const account = { provider: "manual", upi_id: "shop@okaxis", payee_name: "Shop" };
+    const account = { provider: "manual", upi_id: "shop@invalid", payee_name: "Shop" };
     const data = toApiArray(baseOrder(), account, "https://example.test");
     expect(data.payable_amount).toBe("500.01");
     expect(data.qr_method).toBe("unique");

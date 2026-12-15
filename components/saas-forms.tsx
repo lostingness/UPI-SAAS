@@ -82,7 +82,11 @@ export function BillingPaymentSubmitForm({ invoiceId }: { invoiceId: number }) {
       className="space-y-4"
       onSubmit={async (e) => {
         e.preventDefault();
-        const res = await form.submit(`/api/billing/${invoiceId}/payments`, {
+        const file=new FormData(e.currentTarget).get("receipt");
+        const receipt=file instanceof File && file.size?await new Promise<string>((resolve,reject)=>{
+          const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=reject;reader.readAsDataURL(file);
+        }):undefined;
+        const res = await form.submit(`/api/billing/${invoiceId}/payments`, {receipt,
           reference: reference.trim().toUpperCase(),
           reported_paid_at: reportedPaidAt ? new Date(reportedPaidAt).toISOString() : undefined,
         });
@@ -97,6 +101,7 @@ export function BillingPaymentSubmitForm({ invoiceId }: { invoiceId: number }) {
         </p>
       )}
       <div>
+        <label className="label">Optional receipt (PDF, JPG or PNG, up to 3 MiB)<input className="input mb-3" type="file" name="receipt" accept="application/pdf,image/jpeg,image/png" onChange={e=>e.target.setCustomValidity((e.target.files?.[0]?.size??0)>3145728?"Please choose a smaller file":"")} /></label>
         <label htmlFor="bp-reference" className="label">UPI reference / UTR</label>
         <input
           id="bp-reference" required minLength={6} maxLength={80} pattern="[A-Za-z0-9-]{6,80}"

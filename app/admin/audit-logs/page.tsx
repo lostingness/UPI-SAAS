@@ -24,7 +24,7 @@ async function AuditLogsBody({ page }: { page: number }) {
   return (
         <>
           {logs.length === 0 ? (
-            <div className="card"><EmptyState title="No audit events yet" hint="Merchant toggles, order views, manual overrides and lease recoveries are recorded here." /></div>
+            <div className="card"><EmptyState title="No audit events yet" hint="Merchant toggles, order views, payment reviews and lease recoveries are recorded here." /></div>
           ) : (
             <div className="card overflow-x-auto">
               <table className="w-full min-w-[720px] border-collapse">
